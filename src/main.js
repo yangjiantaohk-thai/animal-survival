@@ -103,7 +103,7 @@ scene.add(sky);
 
 const world = buildWorld(scene);
 const ambient = createAmbient(scene, heightAt, B.id);
-const grass = createGrass(scene, heightAt, groundColorAt, B);
+const grass = createGrass(scene, heightAt, groundColorAt, { ...B, pen: world.farm?.pen });
 
 const homeBeacon = new THREE.Mesh(
   new THREE.CylinderGeometry(1.2, 1.2, 40, 16, 1, true),

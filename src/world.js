@@ -136,7 +136,26 @@ export function buildWorld(scene) {
     colors.set([c.r, c.g, c.b], i * 3);
   }
   tg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  // fine grass texture on the ground so it reads as a lawn from close up
+  const detail = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d');
+    x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 9000; i++) {
+      const v = 170 + Math.random() * 85;
+      x.strokeStyle = `rgba(${v},${v},${v},0.55)`;
+      x.lineWidth = 1;
+      const px = Math.random() * 256, py = Math.random() * 256, a = -Math.PI / 2 + (Math.random() - 0.5) * 0.9, l = 2 + Math.random() * 5;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(180, 180);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  })();
+  const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: detail }));
   terrain.receiveShadow = true;
   root.add(terrain);
 
@@ -399,7 +418,7 @@ export function buildWorld(scene) {
   grassSpots.forEach((g, i) => {
     dummy.position.set(g.x, g.h - 0.05, g.z);
     dummy.rotation.set(0, rnd() * 6.28, 0);
-    dummy.scale.setScalar((0.6 + rnd() * 0.7) * B.grassScale);
+    dummy.scale.setScalar((0.45 + rnd() * 0.4) * Math.min(1.4, B.grassScale));
     dummy.updateMatrix();
     grass.setMatrixAt(i, dummy.matrix);
     groundColorAt(g.x, g.z, leafColor).multiplyScalar(B.id === 'snow' ? 0.75 : 0.95 + rnd() * 0.25);

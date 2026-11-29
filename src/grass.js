@@ -10,20 +10,22 @@ const CHUNK = 16;
 export function createGrass(scene, heightAt, groundColorAt, biome) {
   const phone = Math.min(innerWidth, innerHeight) < 500;
   const radius = phone ? 34 : 46;
-  const density = (biome.id === 'snow' ? 0.25 : 1) * (phone ? 650 : 1100); // tufts per chunk
-  const tall = biome.grassScale || 1;
+  const density = (biome.id === 'snow' ? 0.2 : 1) * (phone ? 1500 : 2600); // tufts per chunk (16 x 16 m)
+  const tall = Math.min(1.6, biome.grassScale || 1);
+  const pen = biome.pen; // the farm paddock: short grazed grass
 
   // one tuft = 5 thin curved blades
-  const blade = new THREE.PlaneGeometry(0.05, 0.5, 1, 3).translate(0, 0.25, 0);
+  const blade = new THREE.PlaneGeometry(0.028, 0.32, 1, 2).translate(0, 0.16, 0);
   {
     const p = blade.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i);
-      if (y > 0.45) p.setX(i, 0);
-      p.setZ(i, (y / 0.5) ** 2 * 0.08); // gentle bend
+      if (y > 0.3) p.setX(i, 0);
+      p.setZ(i, (y / 0.32) ** 2 * 0.05); // gentle bend
     }
   }
-  const tuft = mergeGeometries([0, 1, 2, 3, 4].map((k) => blade.clone().rotateZ((k - 2) * 0.22).rotateY(k * 1.26)));
+  // a small tuft: 4 fine blades spread a little apart so the ground looks like a lawn, not bushes
+  const tuft = mergeGeometries([0, 1, 2, 3].map((k) => blade.clone().rotateZ((k - 1.5) * 0.12).translate(Math.cos(k * 1.9) * 0.05, 0, Math.sin(k * 1.9) * 0.05).rotateY(k * 1.57)));
   tuft.computeVertexNormals();
 
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
@@ -34,9 +36,9 @@ export function createGrass(scene, heightAt, groundColorAt, biome) {
       '#include <begin_vertex>',
       `#include <begin_vertex>
        vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-       float bend = position.y * position.y * 1.6;
-       transformed.x += sin(uTime * 1.7 + wp.x * 0.35 + wp.z * 0.2) * 0.12 * bend;
-       transformed.z += cos(uTime * 1.3 + wp.z * 0.3) * 0.06 * bend;`
+       float bend = position.y * position.y * 4.0;
+       transformed.x += sin(uTime * 1.7 + wp.x * 0.35 + wp.z * 0.2) * 0.06 * bend;
+       transformed.z += cos(uTime * 1.3 + wp.z * 0.3) * 0.03 * bend;`
     );
   };
 
@@ -56,12 +58,13 @@ export function createGrass(scene, heightAt, groundColorAt, biome) {
       if (h < 0.8 || h > Math.min(30, biome.palette.snowLine)) continue;
       dummy.position.set(x, h - 0.03, z);
       dummy.rotation.set(0, rnd() * 6.28, 0);
-      const s = (0.55 + rnd() * 0.75) * tall;
-      dummy.scale.set(s, s * (0.8 + rnd() * 0.6), s);
+      const grazed = pen && Math.abs(x - pen.x) < pen.w / 2 && Math.abs(z - pen.z) < pen.d / 2;
+      const s = (0.75 + rnd() * 0.5) * tall * (grazed ? 0.55 : 1);
+      dummy.scale.set(s, s * (0.7 + rnd() * 0.6), s);
       dummy.updateMatrix();
       mesh.setMatrixAt(n, dummy.matrix);
-      c.copy(base).multiplyScalar(0.85 + rnd() * 0.4);
-      if (rnd() < 0.15) c.lerp(new THREE.Color(0.75, 0.7, 0.35), 0.35); // a few dry blades
+      c.copy(base).multiplyScalar(0.92 + rnd() * 0.22);
+      if (rnd() < 0.08) c.lerp(new THREE.Color(0.72, 0.68, 0.38), 0.3); // a few dry blades
       if (biome.id === 'snow') c.lerp(new THREE.Color(0.55, 0.55, 0.4), 0.6);
       mesh.setColorAt(n++, c);
     }

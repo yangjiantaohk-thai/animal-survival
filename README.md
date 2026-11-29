@@ -82,7 +82,7 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 
 **Update 3.7 (feedback: "animals walk through rocks and fences", "not enough grass")**
 - Collisions: every rock bigger than a pebble, the paddock fence (with a gate on the yard side), building walls and trees now block movement for you and for wild animals; you can no longer walk through animals either. Colliders are kept in a grid so the checks stay fast.
-- Dense grass: within ~46 m of you (34 m on phones) the ground is covered with thousands of grass tufts that sway in the wind; it is built in 16 m chunks a little at a time so the game doesn't stutter.
+- Meadow grass: within ~46 m of you (34 m on phones) the ground is covered with a short, even carpet of fine grass blades (15–35 cm) that sway in the wind, plus a fine grass texture on the ground itself; the farm paddock has short grazed grass. It is built in 16 m chunks a little at a time so the game doesn't stutter.
 
 ## Coming next
 
