@@ -150,3 +150,14 @@ button.wide.shop { background: #c77d0a; }
 #start .panel, #shop .panel, #worlds .panel { max-height: calc(100vh - 32px); overflow-y: auto; }
 #loading { background: #1c2a1f; z-index: 50; }
 .loadingText { font-size: 26px; font-weight: 700; }
+
+button.wide.fb { background: #2f6fb0; }
+#fbFaces { display: flex; gap: 10px; justify-content: center; }
+#fbFaces button { font-size: 34px; width: 58px; height: 58px; border-radius: 50%; background: #eee8d6; opacity: .6; }
+#fbFaces button.on { opacity: 1; background: #ffe08a; transform: scale(1.1); }
+#fbTags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+#fbTags button { padding: 7px 12px; border-radius: 16px; background: #e4ddc8; color: #2d2a1e; font-size: 14px; }
+#fbTags button.on { background: #2d5a27; color: #fff; }
+#fbText { width: 100%; margin-top: 14px; padding: 10px; border-radius: 12px; border: 2px solid #d8cfb4; font: inherit; font-size: 16px; resize: vertical; user-select: text; -webkit-user-select: text; touch-action: auto; }
+#fbStatus { min-height: 1.2em; font-weight: 600; color: #2d5a27; }
+#feedbackScreen .panel { max-height: calc(100vh - 32px); overflow-y: auto; }

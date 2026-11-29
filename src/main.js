@@ -3,6 +3,7 @@ import { buildWorld, heightAt, HOMES, SPAWN, WORLD_R, groundColorAt, setBiome, B
 import { BIOMES, BIOME_ORDER } from './biomes.js';
 import { SPECIES, SHOP_ORDER, buildModel, animate, flash } from './models.js';
 import { t, toggleLang, applyI18n, nameOf } from './i18n.js';
+import { setupFeedback, renderFeedback } from './feedback.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -996,7 +997,7 @@ function updateTutorial(dt) {
 }
 
 // ================= screens: start, shop, worlds =================
-const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds'];
+const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen'];
 function showScreen(id) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
   $('soundBtn2').textContent = `${isMuted() ? '🔇' : '🔊'} ${t('sound')}`;
@@ -1212,6 +1213,15 @@ $('shopBtn').addEventListener('click', () => { sfx('click'); openShop(); });
 $('shopBack').addEventListener('click', goTitle);
 $('worldsBack').addEventListener('click', () => { if (P.sp) { mode = 'menu'; showScreen('menu'); } else goTitle(); });
 $('soundBtn').addEventListener('click', toggleSound);
+let fbFrom = 'start';
+const openFeedback = (from) => { fbFrom = from; mode = 'feedback'; showScreen('feedbackScreen'); renderFeedback(); };
+$('fbBtn').addEventListener('click', () => openFeedback('start'));
+$('fbBtn2').addEventListener('click', () => openFeedback('menu'));
+setupFeedback(() => ({
+  animal: P.s ? P.s.en : (save.lastAnimal || ''), level: P.sp ? animalSave(P.sp).level : undefined,
+  world: B.en, coins: save.coins, owned: save.owned.length,
+  device: `${/iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'} ${innerWidth}x${innerHeight}`,
+}), () => { if (fbFrom === 'menu') { mode = 'menu'; showScreen('menu'); } else goTitle(); });
 $('soundBtn2').addEventListener('click', toggleSound);
 document.querySelectorAll('#shopTabs button').forEach((b) => b.addEventListener('click', () => { shopFilter = b.dataset.f; renderShop(); }));
 document.querySelectorAll('.langBtn, .langBtn2').forEach((b) => b.addEventListener('click', () => { toggleLang(); refreshLang(); }));
@@ -1244,7 +1254,7 @@ function loop() {
       ambientCalls(dt);
     }
   }
-  if (mode !== 'menu' && mode !== 'map') {
+  if (mode !== 'menu' && mode !== 'map' && mode !== 'feedback') {
     for (let i = npcs.length - 1; i >= 0; i--) updateNpc(npcs[i], dt);
   }
   updateCamera(dt);
