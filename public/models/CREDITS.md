@@ -1,0 +1,6 @@
+# 3D animal models
+
+Animated animal models by **Quaternius** (https://quaternius.com), downloaded from poly.pizza.
+License: **CC0 1.0 (public domain)**, free for any use.
+
+- horse.glb, whitehorse.glb, deer.glb, wolf.glb, fox.glb, bull.glb, cow.glb, donkey.glb, alpaca.glb

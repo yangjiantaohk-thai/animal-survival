@@ -3,6 +3,7 @@
 // countershading (darker back, lighter belly), jointed legs, layered feathers,
 // two-part fish bodies and glossy eyes.
 import * as THREE from 'three';
+import { hasGltf, buildGltf, animateGltf } from './gltfModels.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -653,7 +654,7 @@ export const SHOP_ORDER = Object.keys(SPECIES).filter((k) => !SPECIES[k].alias)
   .sort((a, b) => (SPECIES[a].price - SPECIES[b].price));
 
 export function buildModel(sp) {
-  const m = SPECIES[sp].build();
+  const m = hasGltf(sp) ? buildGltf(sp) : SPECIES[sp].build();
   m.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   m.mats = [];
   m.root.traverse((o) => { if (o.isMesh && !m.mats.includes(o.material)) m.mats.push(o.material); });
@@ -668,6 +669,7 @@ const approach = (cur, target, k) => cur + (target - cur) * Math.min(1, k);
 
 // st: { dt, v (speed m/s), flying, diving, swimming, eating, lunge (0..1), t }
 export function animate(m, st) {
+  if (m.kind === 'gltf') { animateGltf(m, st); return; }
   const { dt, t } = st;
   const sc = m.root.scale.x || 1;
   if (m.kind === 'quad') {

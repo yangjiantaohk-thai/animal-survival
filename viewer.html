@@ -7,6 +7,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { SPECIES, buildModel, animate } from './src/models.js';
+import { loadModels } from './src/gltfModels.js';
+await loadModels();
 const q = new URLSearchParams(location.search);
 let list = Object.keys(SPECIES).filter((k) => !SPECIES[k].alias);
 if (q.get('only')) list = q.get('only').split(',');

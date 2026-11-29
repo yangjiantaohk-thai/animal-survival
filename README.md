@@ -66,6 +66,10 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - Ambient life: butterflies flutter around you (not in the snow world) and flocks of birds fly in V formation overhead.
 - Phones hide animals further than 110 m (160 m on bigger screens) to stay smooth.
 
+**Update 3.4: real animal models (feedback: "not realistic enough")**
+- The horse, deer, reindeer, wolf, fox, arctic fox and bison now use real animated 3D models by Quaternius (CC0, from poly.pizza, see `public/models/CREDITS.md`) with proper walk, gallop, idle, eating, attack and death animations. Other animals still use the built-in shapes until free models are found for them.
+- Cow, donkey, alpaca and white horse models are included for the planned farm and stable.
+
 ## Coming next
 
 - More ideas from the feedback form

@@ -7,6 +7,7 @@ import { setupFeedback, renderFeedback } from './feedback.js';
 import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode } from './net.js';
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { createAmbient } from './ambient.js';
+import { loadModels } from './gltfModels.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -317,7 +318,8 @@ function updateNpc(n, dt, pls) {
   if (n.flashT > 0) { n.flashT -= dt; if (n.flashT <= 0) flash(m, false); }
   if (n.dead) {
     n.deadT += dt;
-    m.root.rotation.z = Math.min(Math.PI / 2, n.deadT * 4);
+    if (m.kind === 'gltf') animate(m, { dt, dead: true, t: time });
+    else m.root.rotation.z = Math.min(Math.PI / 2, n.deadT * 4);
     if (s.type === 'sky') n.y = Math.max(heightAt(n.x, n.z) + 0.2, n.y - 18 * dt);
     if (s.type === 'water') n.y = Math.max(heightAt(n.x, n.z) + 0.3, n.y - dt * 0.8);
     m.root.position.set(n.x, n.y, n.z);
@@ -416,7 +418,7 @@ function mirrorNpc(n, dt) {
   if (camFar) return;
   m.root.position.set(n.x, n.y, n.z);
   m.root.rotation.y = n.yaw;
-  if (n.dead) { n.deadT += dt; m.root.rotation.z = Math.min(Math.PI / 2, n.deadT * 4); return; }
+  if (n.dead) { n.deadT += dt; if (m.kind === 'gltf') animate(m, { dt, dead: true, t: time }); else m.root.rotation.z = Math.min(Math.PI / 2, n.deadT * 4); return; }
   const g = heightAt(n.x, n.z);
   animate(m, { dt, v: n.v, flying: n.s.type === 'sky' && n.y - g > 1, swimming: true, eating: n.idle && n.s.diet === 'plant' && n.s.type === 'land', lunge: n.lungeT > 0 ? 1 : 0, t: time });
 }
@@ -736,7 +738,8 @@ function updatePlayer(dt) {
   P.scale += (scaleOf(a.level) - P.scale) * Math.min(1, dt * 1.5);
 
   if (!P.alive) {
-    m.root.rotation.z = Math.min(Math.PI / 2, m.root.rotation.z + dt * 3);
+    if (m.kind === 'gltf') animate(m, { dt, dead: true, t: time });
+    else m.root.rotation.z = Math.min(Math.PI / 2, m.root.rotation.z + dt * 3);
     m.root.position.set(P.x, P.y, P.z);
     return;
   }
@@ -1268,9 +1271,9 @@ function updatePeers(dt) {
     r.position.set(p.x, p.y, p.z);
     r.rotation.y = p.yaw;
     r.scale.setScalar(p.s || 1);
-    r.rotation.z = p.a ? 0 : Math.PI / 2;
+    r.rotation.z = p.a || p.m.kind === 'gltf' ? 0 : Math.PI / 2;
     r.rotation.x = p.d ? 0.7 : 0;
-    animate(p.m, { dt, v: p.v || 0, flying: !!(p.f || p.d), diving: !!p.d, swimming: !!p.sw, eating: !!p.e, lunge: p.l ? 1 : 0, t: time });
+    animate(p.m, { dt, dead: !p.a, v: p.v || 0, flying: !!(p.f || p.d), diving: !!p.d, swimming: !!p.sw, eating: !!p.e, lunge: p.l ? 1 : 0, t: time });
     const h = peerHeight(p);
     p.tag.position.set(p.x, p.y + h + 0.35, p.z);
     if (p.bubble) {
@@ -1901,6 +1904,7 @@ document.querySelectorAll('.langBtn, .langBtn2').forEach((b) => b.addEventListen
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // ================= main loop =================
+await loadModels();
 populate();
 applyI18n();
 if (room?.code) joinRoom(room.code, (ok) => { if (ok && room.host && P.sp) setRoom({ world: B.id, pvp: !!room.pvp }); });
