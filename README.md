@@ -61,6 +61,11 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - The same icons show on the minimap.
 - When hunger or thirst gets low, an arrow at the bottom points to the nearest food or water with the distance. Grass eaters are reminded that grass is food.
 
+**Update 3.3 (feedback: "not enough animals")**
+- 60% more wild animals in every world. Plant eaters live in herds (3–4) and small fish in schools (6) that stay together and all run when one is attacked; wolves hunt in packs of 3.
+- Ambient life: butterflies flutter around you (not in the snow world) and flocks of birds fly in V formation overhead.
+- Phones hide animals further than 110 m (160 m on bigger screens) to stay smooth.
+
 ## Coming next
 
 - More ideas from the feedback form

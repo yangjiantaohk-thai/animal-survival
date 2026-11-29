@@ -6,6 +6,7 @@ import { t, toggleLang, applyI18n, nameOf } from './i18n.js';
 import { setupFeedback, renderFeedback } from './feedback.js';
 import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode } from './net.js';
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
+import { createAmbient } from './ambient.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -98,6 +99,7 @@ const sky = new THREE.Mesh(
 scene.add(sky);
 
 const world = buildWorld(scene);
+const ambient = createAmbient(scene, heightAt, B.id);
 
 const homeBeacon = new THREE.Mesh(
   new THREE.CylinderGeometry(1.2, 1.2, 40, 16, 1, true),
@@ -224,6 +226,8 @@ function randomSpot(s, minDistFromPlayer = 40, sp) {
 }
 
 let npcSeq = 0;
+// phones draw fewer far-away animals so the game stays smooth
+const VIEW_DIST = Math.min(innerWidth, innerHeight) < 500 ? 110 : 160;
 function spawnNpc(sp, at, nid) {
   const s = SPECIES[sp];
   if (!s) return null;
@@ -245,8 +249,28 @@ function spawnNpc(sp, at, nid) {
   return n;
 }
 
+// More animals, and plant eaters / small fish live together in herds and schools.
+const POP_MULT = 1.6;
 function populate() {
-  for (const sp in B.npcs) for (let i = 0; i < B.npcs[sp]; i++) spawnNpc(sp);
+  for (const sp in B.npcs) {
+    const s = SPECIES[sp];
+    let left = Math.round(B.npcs[sp] * POP_MULT);
+    const group = s.ai === 'flee' ? (s.type === 'water' ? 6 : s.type === 'land' ? (s.radius > 1 ? 4 : 3) : 1) : (sp === 'wolf' ? 3 : 1);
+    while (left > 0) {
+      const lead = spawnNpc(sp);
+      if (!lead) break;
+      left--;
+      for (let k = 1; k < group && left > 0; k++) {
+        for (let tries = 0; tries < 10; tries++) {
+          const x = lead.x + rand(-8, 8), z = lead.z + rand(-8, 8);
+          if (!validFor(s, x, z)) continue;
+          const n = spawnNpc(sp, { x, z });
+          if (n) { n.herd = lead; left--; }
+          break;
+        }
+      }
+    }
+  }
 }
 
 // ---------- who runs the wild animals
@@ -288,7 +312,7 @@ function removeNpc(n) {
 
 function updateNpc(n, dt, pls) {
   const s = n.s, m = n.m;
-  const camFar = Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > 170;
+  const camFar = Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > VIEW_DIST;
   m.root.visible = !camFar;
   if (n.flashT > 0) { n.flashT -= dt; if (n.flashT <= 0) flash(m, false); }
   if (n.dead) {
@@ -325,9 +349,10 @@ function updateNpc(n, dt, pls) {
   else if (behaviour === 'flee') { tx = n.x - (near.x - n.x); tz = n.z - (near.z - n.z); }
   else {
     if (n.timer <= 0 || Math.hypot(n.tx - n.x, n.tz - n.z) < 1.5) {
-      const r = s.type === 'sky' ? 60 : 22;
+      const r = s.type === 'sky' ? 60 : n.herd && !n.herd.dead ? 9 : 22;
+      const cx = n.herd && !n.herd.dead ? n.herd.x : n.x, cz = n.herd && !n.herd.dead ? n.herd.z : n.z;
       for (let i = 0; i < 8; i++) {
-        const x = n.x + rand(-r, r), z = n.z + rand(-r, r);
+        const x = cx + rand(-r, r), z = cz + rand(-r, r);
         if (validFor(s, x, z)) { n.tx = x; n.tz = z; break; }
       }
       n.timer = rand(4, 10);
@@ -386,7 +411,7 @@ function mirrorNpc(n, dt) {
   n.yaw = lerpAngle(n.yaw, n.netYaw, k);
   n.hitT -= dt; n.lungeT -= dt;
   if (n.flashT > 0) { n.flashT -= dt; if (n.flashT <= 0) flash(m, false); }
-  const camFar = Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > 170;
+  const camFar = Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > VIEW_DIST;
   m.root.visible = !camFar;
   if (camFar) return;
   m.root.position.set(n.x, n.y, n.z);
@@ -467,6 +492,10 @@ function applyNpcHit(n, dmg, by) {
   n.hitT = 4;
   n.provoked = 25;
   n.targetId = by;
+  if (n.s.ai === 'flee') {
+    const lead = n.herd || n;
+    for (const q of npcs) if (!q.dead && (q === lead || q.herd === lead)) { q.provoked = Math.max(q.provoked, 12); }
+  }
   const who = by === net.id ? P : peers.get(by);
   if (who) {
     const dx = n.x - who.x, dz = n.z - who.z, d = Math.hypot(dx, dz) || 1;
@@ -1893,6 +1922,7 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   time += dt;
   world.update(time, dt, camera.position);
+  ambient.update(time, dt, P.sp ? P.x : camera.position.x, P.sp ? P.z : camera.position.z);
   homeBeacon.material.opacity = 0.16 + Math.sin(time * 3) * 0.06;
 
   if (P.sp && (mode === 'play' || mode === 'dead')) {
