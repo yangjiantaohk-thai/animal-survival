@@ -25,7 +25,7 @@ export const net = {
   status: 'off', // off | connecting | on | failed
   room: null,    // { world, pvp, host }
   peers: new Map(),
-  handlers: { state: () => {}, event: () => {}, room: () => {}, status: () => {} },
+  handlers: { state: () => {}, event: () => {}, room: () => {}, status: () => {}, npc: () => {} },
 };
 
 const T = (k) => `${BASE}${net.code}/${k}`;
@@ -49,7 +49,7 @@ function tryBroker(i, onDone) {
     ok = true;
     clearTimeout(fail);
     net.client = c;
-    c.subscribe([T('state'), T('event'), T('room')]);
+    c.subscribe([T('state'), T('event'), T('room'), T('npc')]);
     setStatus('on');
     onDone(true);
   });
@@ -61,6 +61,7 @@ function tryBroker(i, onDone) {
     if (topic.endsWith('/state')) net.handlers.state(m);
     else if (topic.endsWith('/event')) net.handlers.event(m);
     else if (topic.endsWith('/room')) { net.room = m; net.handlers.room(m); }
+    else if (topic.endsWith('/npc')) net.handlers.npc(m);
   });
 }
 
@@ -97,4 +98,10 @@ export function sendState(s) {
 export function sendEvent(e) {
   if (net.status !== 'on') return;
   net.client.publish(T('event'), JSON.stringify({ ...e, id: net.id }), { qos: 1 });
+}
+
+// wild animals: the player who runs them sends a snapshot a few times a second
+export function sendNpc(snap) {
+  if (net.status !== 'on') return;
+  net.client.publish(T('npc'), JSON.stringify({ ...snap, id: net.id }));
 }

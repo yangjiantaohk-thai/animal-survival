@@ -184,3 +184,17 @@ button.wide.gray { background: #8a8270; }
 #foodHint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom)); background: rgba(15,25,18,.6); padding: 6px 16px; border-radius: 20px; font-size: 18px; font-weight: 700; display: flex; gap: 8px; align-items: center; animation: hintPulse 1.2s infinite alternate; }
 #foodArrow { display: inline-block; color: #ffe082; font-size: 22px; }
 @keyframes hintPulse { to { background: rgba(60,110,40,.75); } }
+
+#chatBtn, #voiceBtn { position: absolute; right: calc(16px + env(safe-area-inset-right)); width: 50px; height: 50px; border-radius: 50%; background: rgba(80,40,140,.65); border: 2px solid rgba(255,255,255,.5); font-size: 20px; pointer-events: auto; }
+#chatBtn { bottom: calc(270px + env(safe-area-inset-bottom)); }
+#voiceBtn { bottom: calc(330px + env(safe-area-inset-bottom)); font-size: 15px; font-weight: 700; }
+#voiceBtn.on { background: rgba(30,140,70,.8); }
+#talkBtn { position: absolute; left: calc(180px + env(safe-area-inset-left)); bottom: calc(40px + env(safe-area-inset-bottom)); padding: 14px 18px; border-radius: 30px; background: rgba(30,140,70,.75); border: 2px solid rgba(255,255,255,.6); font-weight: 800; font-size: 15px; pointer-events: auto; }
+#talkBtn.pressed { background: rgba(220,60,60,.9); transform: scale(1.08); }
+#chatLog { position: absolute; left: calc(10px + env(safe-area-inset-left)); top: calc(150px + env(safe-area-inset-top)); width: min(300px, 40vw); background: rgba(15,25,18,.5); border-radius: 12px; padding: 6px 10px; font-size: 14px; line-height: 1.35; transition: opacity 1s; word-break: break-word; }
+#chatLog.faded { opacity: .25; }
+#chatLog .mine b { color: #ffe082; }
+#chatLog b { color: #8fc3ff; }
+#chatBar { position: absolute; left: 50%; transform: translateX(-50%); top: calc(110px + env(safe-area-inset-top)); display: flex; gap: 6px; pointer-events: auto; }
+#chatInput { width: min(380px, 60vw); font: inherit; font-size: 17px; padding: 10px 14px; border-radius: 20px; border: 2px solid #fff; user-select: text; -webkit-user-select: text; touch-action: auto; }
+#chatSend { width: 46px; border-radius: 50%; background: #2d5a27; font-size: 18px; }

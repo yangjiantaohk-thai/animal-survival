@@ -51,7 +51,10 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - Quick chat bubbles (💬): Hi! / Follow me! / Help! / Look! / Friends! / Haha. No free typing, to keep it safe.
 - "Friends can attack each other" switch (off by default, only the room maker can change it). Beating a friend gives +15 coins.
 - How it works: no server of our own and no accounts. Positions go through a free public MQTT relay (EMQX, with HiveMQ and Mosquitto as backups) on a private topic named by the room code. Only the nickname, animal, position and simple actions are sent.
-- Limits: each player still sees their own wild animals (they are not shared yet); the free relay has no guarantee of uptime.
+- Shared wild animals: when friends are in the same world, one player's game (the one with the smallest internal id) runs all wild animals and sends their positions 4 times a second, so everyone sees the same animals. Plant eaters run from whoever is closest; meat eaters chase whoever attacked them. Hits, kills (coins/XP go to whoever made the kill) and eating meat are all shared. If that player leaves, another friend's game takes over automatically.
+- ⌨️ Text chat: up to 80 characters, with a simple bad-word filter, and links and phone numbers are hidden. Messages show in a small chat box and as a bubble over the player.
+- 🎙️ Voice chat (hold-to-talk): peer-to-peer audio (WebRTC) using public STUN servers, including ones that work in mainland China. There is no TURN relay, so on some mobile networks the voice connection may fail; text chat still works then.
+- Limits: the free relay has no guarantee of uptime; anyone who knows a room code can join that room.
 
 **Update 3.1: easier to find food**
 - Glowing icons float over the nearest food your animal can eat (🍓 berries for birds, 🌿 water weeds for fish, 🍖 meat for meat eaters) and over the nearest place to drink (💧). They get bigger with distance so you can see them from far away.
@@ -60,4 +63,4 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 
 ## Coming next
 
-- Shared wild animals between friends; more ideas from the feedback form
+- More ideas from the feedback form

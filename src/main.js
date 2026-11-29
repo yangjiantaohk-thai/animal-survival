@@ -4,7 +4,8 @@ import { BIOMES, BIOME_ORDER } from './biomes.js';
 import { SPECIES, SHOP_ORDER, buildModel, animate, flash } from './models.js';
 import { t, toggleLang, applyI18n, nameOf } from './i18n.js';
 import { setupFeedback, renderFeedback } from './feedback.js';
-import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, makeRoomCode, cleanCode } from './net.js';
+import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode } from './net.js';
+import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -219,8 +220,10 @@ function randomSpot(s, minDistFromPlayer = 40, sp) {
   return null;
 }
 
-function spawnNpc(sp, at) {
+let npcSeq = 0;
+function spawnNpc(sp, at, nid) {
   const s = SPECIES[sp];
+  if (!s) return null;
   const spot = at || randomSpot(s, 40, sp);
   if (!spot) return null;
   const m = buildModel(sp);
@@ -231,8 +234,10 @@ function spawnNpc(sp, at) {
     y: s.type === 'water' ? clamp(h + 1.5, h + 0.4, -0.6) : s.type === 'sky' ? Math.max(h, 0) + rand(14, 24) : h,
     hp: s.hp, maxHp: s.hp, tx: spot.x, tz: spot.z, ty: 0, timer: 0, idle: false,
     atkCd: 0, provoked: 0, hitT: 0, flashT: 0, lungeT: 0, dead: false, deadT: 0, meat: 0, v: 0, tutorial: false,
+    nid: nid || `${net.id}.${npcSeq++}`, targetId: null,
   };
   n.ty = n.y;
+  n.netX = n.x; n.netY = n.y; n.netZ = n.z; n.netYaw = n.yaw;
   npcs.push(n);
   return n;
 }
@@ -241,18 +246,48 @@ function populate() {
   for (const sp in B.npcs) for (let i = 0; i < B.npcs[sp]; i++) spawnNpc(sp);
 }
 
-function playerReachableBy(s) {
-  if (!P.alive || mode !== 'play') return false;
-  const g = heightAt(P.x, P.z);
-  const inWater = g < -0.4 && P.y < 0.3;
-  const high = P.y - Math.max(g, 0) > 3;
+// ---------- who runs the wild animals
+// When friends are in the same world, the player with the smallest id runs (simulates) all
+// wild animals and sends their positions to everyone else, so everybody sees the same animals.
+function isNpcOwner() {
+  if (!room || net.status !== 'on') return true;
+  for (const p of peers.values()) if (!p.away && p.m && p.id < net.id) return false;
+  return true;
+}
+let npcOwner = true;
+
+// everyone in this world who animals can react to
+function worldPlayers() {
+  const list = [];
+  if (P.sp && P.alive && mode !== 'title') list.push({ id: net.id, me: true, x: P.x, y: P.y, z: P.z, s: P.s, scale: P.scale });
+  for (const p of peers.values()) {
+    if (p.away || !p.m || !p.a || !SPECIES[p.sp]) continue;
+    list.push({ id: p.id, x: p.x, y: p.y, z: p.z, s: SPECIES[p.sp], scale: p.s || 1 });
+  }
+  return list;
+}
+
+function reachable(s, pl) {
+  const g = heightAt(pl.x, pl.z);
+  const inWater = g < -0.4 && pl.y < 0.3;
+  const high = pl.y - Math.max(g, 0) > 3;
   if (s.type === 'land') return !inWater && !high;
   if (s.type === 'water') return inWater;
   return true;
 }
 
-function updateNpc(n, dt) {
+function removeNpc(n) {
+  scene.remove(n.m.root);
+  const i = npcs.indexOf(n);
+  if (i >= 0) npcs.splice(i, 1);
+  if (lastTarget === n) lastTarget = null;
+}
+
+function updateNpc(n, dt, pls) {
   const s = n.s, m = n.m;
+  const camFar = Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > 170;
+  m.root.visible = !camFar;
+  if (n.flashT > 0) { n.flashT -= dt; if (n.flashT <= 0) flash(m, false); }
   if (n.dead) {
     n.deadT += dt;
     m.root.rotation.z = Math.min(Math.PI / 2, n.deadT * 4);
@@ -260,32 +295,31 @@ function updateNpc(n, dt) {
     if (s.type === 'water') n.y = Math.max(heightAt(n.x, n.z) + 0.3, n.y - dt * 0.8);
     m.root.position.set(n.x, n.y, n.z);
     if (n.deadT > 45 || n.meat <= 0) {
-      scene.remove(m.root);
-      npcs.splice(npcs.indexOf(n), 1);
-      if (!n.tutorial) setTimeout(() => spawnNpc(n.sp), 15000);
+      removeNpc(n);
+      if (!n.tutorial) setTimeout(() => { if (npcOwner) spawnNpc(n.sp); }, 15000);
     }
     return;
   }
   n.atkCd -= dt; n.provoked -= dt; n.hitT -= dt; n.timer -= dt; n.lungeT -= dt;
-  if (n.flashT > 0) { n.flashT -= dt; if (n.flashT <= 0) flash(m, false); }
 
-  const hasPlayer = !!P.sp;
-  const dx = hasPlayer ? P.x - n.x : 999, dz = hasPlayer ? P.z - n.z : 999;
-  const dist = Math.hypot(dx, dz);
-  const dist3 = hasPlayer ? Math.hypot(dx, P.y - n.y, dz) : 999;
-  const far = hasPlayer ? dist > 170 : Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > 170;
-  m.root.visible = !far;
+  // the nearest player (me or a friend)
+  let near = null, nd = 1e9;
+  for (const pl of pls) {
+    const d = Math.hypot(pl.x - n.x, pl.z - n.z);
+    if (d < nd) { nd = d; near = pl; }
+  }
+  const target = n.targetId ? pls.find((pl) => pl.id === n.targetId) : null;
 
   let behaviour = 'wander', spd = s.speed * 0.3;
-  const playing = mode === 'play' && P.alive;
-  // plant eaters run away when you come close (or always, if you hurt them)
-  const scary = P.s && (P.s.diet === 'meat' || P.s.radius > s.radius * 1.5);
-  if (s.ai === 'flee' && playing && dist < 35 && (n.provoked > 0 || dist < (scary ? 20 : 13))) { behaviour = 'flee'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.6) * 0.95; }
-  else if (s.ai === 'defend' && n.provoked > 0 && playing && playerReachableBy(s) && dist < 60) { behaviour = 'chase'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.5) * 0.85; }
+  // plant eaters run away when someone comes close (or always, if they were hurt)
+  const scary = near && (near.s.diet === 'meat' || near.s.radius * near.scale > s.radius * 1.5);
+  if (s.ai === 'flee' && near && nd < 35 && (n.provoked > 0 || nd < (scary ? 20 : 13))) { behaviour = 'flee'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.6) * 0.95; }
+  // meat eaters only chase whoever attacked them
+  else if (s.ai === 'defend' && n.provoked > 0 && target && reachable(s, target) && Math.hypot(target.x - n.x, target.z - n.z) < 60) { behaviour = 'chase'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.5) * 0.85; }
 
   let tx, tz;
-  if (behaviour === 'chase') { tx = P.x; tz = P.z; }
-  else if (behaviour === 'flee') { tx = n.x - dx; tz = n.z - dz; }
+  if (behaviour === 'chase') { tx = target.x; tz = target.z; }
+  else if (behaviour === 'flee') { tx = n.x - (near.x - n.x); tz = n.z - (near.z - n.z); }
   else {
     if (n.timer <= 0 || Math.hypot(n.tx - n.x, n.tz - n.z) < 1.5) {
       const r = s.type === 'sky' ? 60 : 22;
@@ -301,7 +335,8 @@ function updateNpc(n, dt) {
     if (n.idle) spd = 0;
   }
 
-  const reach = s.radius + (P.s ? P.s.radius * P.scale : 0.5) + 0.6;
+  const reach = s.radius + (target ? target.s.radius * target.scale : 0.5) + 0.6;
+  const dist3 = target ? Math.hypot(target.x - n.x, target.y - n.y, target.z - n.z) : 999;
   let moving = false;
   const ddx = tx - n.x, ddz = tz - n.z;
   if (Math.hypot(ddx, ddz) > 0.2 && spd > 0 && !(behaviour === 'chase' && dist3 < reach)) {
@@ -310,17 +345,17 @@ function updateNpc(n, dt) {
     if (validFor(s, nx, nz)) { n.x = nx; n.z = nz; moving = true; }
     else { n.timer = 0; n.yaw += 1.5; }
   }
-  if (s.type === 'land' && !far) pushOutOfTrees(n, s.radius);
+  if (s.type === 'land' && !camFar) pushOutOfTrees(n, s.radius);
   n.v = moving ? spd : 0;
 
   const g = heightAt(n.x, n.z);
   if (s.type === 'land') n.y = g;
   else if (s.type === 'water') {
-    const want = behaviour === 'chase' ? P.y : n.ty;
+    const want = behaviour === 'chase' ? target.y : n.ty;
     n.y += (clamp(want, g + 0.4, -0.5) - n.y) * Math.min(1, dt * 2);
     n.y = clamp(n.y, g + 0.35, -0.4);
   } else {
-    const want = behaviour === 'chase' ? P.y + 0.6 : Math.max(g, 0) + n.ty;
+    const want = behaviour === 'chase' ? target.y + 0.6 : Math.max(g, 0) + n.ty;
     n.y += (want - n.y) * Math.min(1, dt * (behaviour === 'chase' ? 3 : 0.8));
     n.y = Math.max(n.y, g + 0.5);
   }
@@ -328,14 +363,72 @@ function updateNpc(n, dt) {
   if (behaviour === 'chase' && dist3 < reach + 0.4 && n.atkCd <= 0) {
     n.atkCd = 1.3;
     n.lungeT = 0.3;
-    damagePlayer(s.atk * 1.25);
+    const dmg = Math.round(s.atk * 1.25);
+    if (target.me) damagePlayer(dmg);
+    else sendEvent({ t: 'npcBite', to: target.id, dmg });
   }
 
-  if (!far) {
+  if (!camFar) {
     m.root.position.set(n.x, n.y, n.z);
     m.root.rotation.y = n.yaw;
     animate(m, { dt, v: n.v, flying: s.type === 'sky' && n.y - g > 1, swimming: true, eating: n.idle && s.diet === 'plant' && s.type === 'land', lunge: n.lungeT > 0 ? 1 : 0, t: time });
   }
+}
+
+// a friend runs this animal: just follow the positions they send
+function mirrorNpc(n, dt) {
+  const m = n.m;
+  const k = 1 - Math.exp(-8 * dt);
+  n.x += (n.netX - n.x) * k; n.y += (n.netY - n.y) * k; n.z += (n.netZ - n.z) * k;
+  n.yaw = lerpAngle(n.yaw, n.netYaw, k);
+  n.hitT -= dt; n.lungeT -= dt;
+  if (n.flashT > 0) { n.flashT -= dt; if (n.flashT <= 0) flash(m, false); }
+  const camFar = Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > 170;
+  m.root.visible = !camFar;
+  if (camFar) return;
+  m.root.position.set(n.x, n.y, n.z);
+  m.root.rotation.y = n.yaw;
+  if (n.dead) { n.deadT += dt; m.root.rotation.z = Math.min(Math.PI / 2, n.deadT * 4); return; }
+  const g = heightAt(n.x, n.z);
+  animate(m, { dt, v: n.v, flying: n.s.type === 'sky' && n.y - g > 1, swimming: true, eating: n.idle && n.s.diet === 'plant' && n.s.type === 'land', lunge: n.lungeT > 0 ? 1 : 0, t: time });
+}
+
+// ---------- snapshots
+const SP_LIST = Object.keys(SPECIES);
+const r1 = (v) => Math.round(v * 10) / 10;
+let npcSendT = 0;
+function npcNetTick(dt) {
+  if (!room || net.status !== 'on' || !npcOwner || !P.sp) return;
+  if (![...peers.values()].some((p) => !p.away && p.m)) return; // nobody to share with
+  npcSendT -= dt;
+  if (npcSendT > 0) return;
+  npcSendT = 0.25;
+  sendNpc({
+    w: B.id,
+    n: npcs.filter((n) => !n.tutorial).map((n) => [n.nid, SP_LIST.indexOf(n.sp), r1(n.x), r1(n.y), r1(n.z), Math.round(n.yaw * 100) / 100, r1(n.v),
+      (n.dead ? 1 : 0) | (n.idle ? 2 : 0) | (n.lungeT > 0 ? 4 : 0), Math.round(n.hp), Math.round(n.meat)]),
+  });
+}
+function onNpcSnap(m) {
+  if (m.w !== B.id || npcOwner) return;
+  const seen = new Set();
+  for (const a of m.n || []) {
+    const [nid, si, x, y, z, yaw, v, f, hp, meat] = a;
+    seen.add(nid);
+    let n = npcs.find((q) => q.nid === nid);
+    if (!n) {
+      n = spawnNpc(SP_LIST[si], { x, z }, nid);
+      if (!n) continue;
+      n.y = y; n.yaw = yaw;
+    }
+    n.netX = x; n.netY = y; n.netZ = z; n.netYaw = yaw;
+    n.tx = x; n.tz = z; n.timer = 0;
+    n.v = v; n.idle = !!(f & 2);
+    if (f & 4) n.lungeT = 0.3;
+    if ((f & 1) && !n.dead) { n.dead = true; n.deadT = 0; }
+    n.hp = hp; n.meat = meat;
+  }
+  for (const n of [...npcs]) if (!n.tutorial && !seen.has(n.nid)) removeNpc(n);
 }
 
 let callT = 8;
@@ -349,31 +442,55 @@ function ambientCalls(dt) {
   call(CALLS[n.sp], 1 - Math.hypot(n.x - P.x, n.z - P.z) / 70);
 }
 
+// I attack an animal
 function hitNpc(n, dmg) {
   dmg = Math.round(dmg);
-  if (n.provoked <= 0 && CALLS[n.sp]) call(CALLS[n.sp], 0.8);
-  n.hp -= dmg;
+  if (n.dead) return;
   n.hitT = 4;
-  n.provoked = 25;
   n.flashT = 0.15;
   flash(n.m, true);
   lastTarget = n;
   sfx('hit');
-  const dx = n.x - P.x, dz = n.z - P.z, d = Math.hypot(dx, dz) || 1;
-  const kx = n.x + (dx / d) * 0.8, kz = n.z + (dz / d) * 0.8;
-  if (validFor(n.s, kx, kz)) { n.x = kx; n.z = kz; }
   floatText(`-${dmg}`, new THREE.Vector3(n.x, n.y + 1.5 * (n.s.radius + 0.5), n.z), '#ffd54f');
+  if (npcOwner || n.tutorial) applyNpcHit(n, dmg, net.id);
+  else sendEvent({ t: 'npcHit', nid: n.nid, dmg });
+}
+
+// the player who runs the animals applies every hit (theirs or a friend's)
+function applyNpcHit(n, dmg, by) {
+  if (n.dead) return;
+  if (n.provoked <= 0 && CALLS[n.sp]) call(CALLS[n.sp], 0.8);
+  n.hp -= dmg;
+  n.hitT = 4;
+  n.provoked = 25;
+  n.targetId = by;
+  const who = by === net.id ? P : peers.get(by);
+  if (who) {
+    const dx = n.x - who.x, dz = n.z - who.z, d = Math.hypot(dx, dz) || 1;
+    const kx = n.x + (dx / d) * 0.8, kz = n.z + (dz / d) * 0.8;
+    if (validFor(n.s, kx, kz)) { n.x = kx; n.z = kz; }
+  }
+  if (by !== net.id) { n.flashT = 0.15; flash(n.m, true); }
   if (n.hp <= 0) {
     n.dead = true;
+    n.deadT = 0;
     n.meat = 100;
     flash(n.m, false);
-    save.coins += n.s.coins;
-    floatText(`+${n.s.coins} 🪙`, new THREE.Vector3(n.x, n.y + 2.4, n.z), '#ffe082');
-    sfx('coin');
-    addXp(n.s.xp);
-    tutEvent('attack');
-    persist();
+    if (by === net.id) rewardKill(n.sp, n);
+    else sendEvent({ t: 'npcKill', to: by, sp: n.sp });
   }
+}
+
+function rewardKill(sp, at) {
+  const s = SPECIES[sp];
+  if (!s) return;
+  save.coins += s.coins || 0;
+  const pos = at ? new THREE.Vector3(at.x, at.y + 2.4, at.z) : new THREE.Vector3(P.x, P.y + 2.4, P.z);
+  floatText(`+${s.coins} 🪙`, pos, '#ffe082');
+  sfx('coin');
+  addXp(s.xp || 0);
+  tutEvent('attack');
+  persist();
 }
 
 // ================= player =================
@@ -525,7 +642,7 @@ function doAct() {
   P.eatT = 1.4;
   if (drink) { P.thirst = Math.min(100, P.thirst + 22); sfx('drink'); tutEvent('drink'); }
   else {
-    if (P.s.diet === 'meat') { const c = nearCarcass(); if (c) c.meat -= 34; }
+    if (P.s.diet === 'meat') { const c = nearCarcass(); if (c) { c.meat -= 34; if (!npcOwner) sendEvent({ t: 'npcEat', nid: c.nid, amt: 34 }); } }
     P.hunger = Math.min(100, P.hunger + (P.s.diet === 'meat' ? 30 : 18));
     sfx('eat');
     tutEvent('eat');
@@ -1038,9 +1155,10 @@ function onPeerState(m) {
   });
 }
 
-function showBubble(holder, key) {
+function showBubble(holder, key, raw) {
   if (holder.bubble) scene.remove(holder.bubble);
-  holder.bubble = textSprite(t(key), 'rgba(255,255,255,.92)', '#222', 2.8);
+  const txt = raw ?? t(key);
+  holder.bubble = textSprite(txt.length > 22 ? `${txt.slice(0, 21)}…` : txt, 'rgba(255,255,255,.92)', '#222', 2.8);
   holder.bubbleT = 4;
   scene.add(holder.bubble);
 }
@@ -1048,7 +1166,16 @@ function showBubble(holder, key) {
 function onPeerEvent(m) {
   const p = peers.get(m.id);
   const name = p?.name || '?';
-  if (m.t === 'leave') { if (p) removePeer(p, true); return; }
+  if (m.t === 'leave') { if (p) removePeer(p, true); onVoiceEvent({ t: 'voice', on: false, id: m.id }); return; }
+  if (m.t === 'voice' || m.t === 'rtc') { onVoiceEvent(m); return; }
+  if (m.t === 'chat' && typeof m.text === 'string') {
+    const text = cleanChat(m.text);
+    if (!text) return;
+    addChatLine(name, text, false);
+    if (p && !p.away) { showBubble(p, null, text); p.bubbleT = 5; }
+    sfx('click');
+    return;
+  }
   if (m.t === 'emote' && p && EMOTES.includes(m.k)) { showBubble(p, m.k); sfx('click'); return; }
   if (m.t === 'hit' && m.to === net.id && net.room?.pvp && P.alive && mode === 'play') {
     P.lastHitBy = m.id; P.lastHitAt = time;
@@ -1056,6 +1183,14 @@ function onPeerEvent(m) {
     if ((P.hitMsgT || 0) < time) { toast(t('hitBy', { name })); P.hitMsgT = time + 4; }
     return;
   }
+  if (m.t === 'npcHit' && npcOwner) {
+    const n = npcs.find((q) => q.nid === m.nid);
+    if (n) applyNpcHit(n, Math.min(200, Number(m.dmg) || 0), m.id);
+    return;
+  }
+  if (m.t === 'npcBite' && m.to === net.id && P.alive && P.sp) { damagePlayer(Math.min(80, Number(m.dmg) || 0)); return; }
+  if (m.t === 'npcKill' && m.to === net.id && P.sp) { rewardKill(m.sp); return; }
+  if (m.t === 'npcEat' && npcOwner) { const n = npcs.find((q) => q.nid === m.nid); if (n) n.meat -= Number(m.amt) || 0; return; }
   if (m.t === 'ko' && m.to === net.id) {
     save.coins += 15;
     toast(t('youWon', { name }), 'coin');
@@ -1071,6 +1206,7 @@ function onRoom(r) {
 net.handlers.state = onPeerState;
 net.handlers.event = onPeerEvent;
 net.handlers.room = onRoom;
+net.handlers.npc = (m) => onNpcSnap(m);
 net.handlers.status = () => { renderFriends(); updateNetBadge(); };
 
 let sendT = 0;
@@ -1198,6 +1334,7 @@ function joinByCode() {
   renderFriends();
 }
 function leaveFriends() {
+  stopVoice();
   leaveRoom();
   for (const p of [...peers.values()]) removePeer(p, false);
   room = null;
@@ -1223,6 +1360,8 @@ function updateNetBadge() {
   if (!b) return;
   b.classList.toggle('hidden', !room);
   $('emoteBtn').classList.toggle('hidden', !room);
+  $('chatBtn').classList.toggle('hidden', !room);
+  updateVoiceUi();
   if (!room) return;
   const here = [...peers.values()].filter((p) => !p.away).length;
   b.textContent = `${net.status === 'on' ? '🟢' : net.status === 'failed' ? '🔴' : '🟡'} ${room.code} · 👫 ${here + 1}`;
@@ -1353,6 +1492,65 @@ function updateFood(dt) {
     $('foodDist').textContent = `${Math.round(Math.hypot(target.x - P.x, target.z - P.z))} m`;
   }
 }
+
+// ---------- text chat
+// Short messages only, a simple word filter, and no links or numbers that look like phone numbers.
+const BAD = ['fuck', 'shit', 'bitch', 'damn', 'dick', 'sex', 'kill yourself', 'stupid', 'idiot', '傻', '笨蛋', '滚', '去死', '他妈', '操', '贱'];
+function cleanChat(raw) {
+  let s = String(raw).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
+  s = s.replace(/https?:\/\/\S+|www\.\S+/gi, '***');
+  s = s.replace(/\d[\d\s-]{6,}\d/g, '***'); // phone numbers
+  for (const w of BAD) s = s.split(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')).join('***');
+  return s;
+}
+const chatLines = [];
+function addChatLine(name, text, mine) {
+  chatLines.push({ name, text, mine, at: time });
+  if (chatLines.length > 6) chatLines.shift();
+  renderChat();
+}
+function renderChat() {
+  const box = $('chatLog');
+  box.innerHTML = '';
+  for (const l of chatLines) {
+    const d = document.createElement('div');
+    d.className = l.mine ? 'mine' : '';
+    const b = document.createElement('b');
+    b.textContent = `${l.name}: `;
+    d.append(b, document.createTextNode(l.text));
+    box.appendChild(d);
+  }
+  box.classList.toggle('hidden', !chatLines.length || !room);
+  box.classList.remove('faded');
+  clearTimeout(renderChat.t);
+  renderChat.t = setTimeout(() => box.classList.add('faded'), 12000);
+}
+let lastChat = 0;
+function sendChat() {
+  const inp = $('chatInput');
+  const text = cleanChat(inp.value);
+  if (!text) return;
+  if (performance.now() - lastChat < 1500) return;
+  lastChat = performance.now();
+  sendEvent({ t: 'chat', text });
+  addChatLine(save.nick || 'Me', text, true);
+  showBubble(P, null, text);
+  P.bubbleT = 5;
+  inp.value = '';
+  inp.blur();
+  $('chatBar').classList.add('hidden');
+}
+
+// ---------- voice chat
+function updateVoiceUi() {
+  $('voiceBtn').classList.toggle('hidden', !room);
+  $('talkBtn').classList.toggle('hidden', !room || !voice.on);
+  $('voiceBtn').textContent = voice.on ? `🔊 ${connectedCount()}` : '🎙️';
+  $('voiceBtn').classList.toggle('on', voice.on);
+  $('talkBtn').classList.toggle('pressed', voice.talking);
+  $('talkBtn').textContent = voice.talking ? t('talking') : t('holdToTalk');
+}
+voice.onChange = updateVoiceUi;
 
 // ================= tutorial =================
 const tut = { steps: [], i: 0, moved: 0, looked: 0, landT: 0 };
@@ -1641,6 +1839,16 @@ $('roomPlayBtn').addEventListener('click', roomPlay);
 $('pvpToggle').addEventListener('change', (e) => { if (room?.host) { room.pvp = e.target.checked; saveRoom(); setRoom({ world: net.room?.world ?? (P.sp ? B.id : null), pvp: room.pvp }); } });
 $('netBadge').addEventListener('click', openFriends);
 $('emoteBtn').addEventListener('click', () => $('emotes').classList.toggle('hidden'));
+$('chatBtn').addEventListener('click', () => { $('chatBar').classList.toggle('hidden'); if (!$('chatBar').classList.contains('hidden')) $('chatInput').focus(); });
+$('chatSend').addEventListener('click', sendChat);
+$('chatInput').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') sendChat(); });
+$('chatInput').addEventListener('keyup', (e) => e.stopPropagation());
+$('voiceBtn').addEventListener('click', async () => {
+  if (voice.on) { stopVoice(); return; }
+  const ok = await startVoice();
+  toast(ok ? t('voiceOn') : t('voiceNoMic'));
+});
+bindHold('talkBtn', () => setTalking(true), () => setTalking(false));
 document.querySelectorAll('#emotes button').forEach((b) => b.addEventListener('click', () => sendEmote(b.dataset.k)));
 $('shopBtn').addEventListener('click', () => { sfx('click'); openShop(); });
 $('shopBack').addEventListener('click', goTitle);
@@ -1696,10 +1904,14 @@ function loop() {
       ambientCalls(dt);
     }
   }
-  if (mode !== 'menu' && mode !== 'map' && mode !== 'feedback') {
-    for (let i = npcs.length - 1; i >= 0; i--) updateNpc(npcs[i], dt);
+  npcOwner = isNpcOwner();
+  if (room || (mode !== 'menu' && mode !== 'map' && mode !== 'feedback')) {
+    const pls = worldPlayers();
+    for (let i = npcs.length - 1; i >= 0; i--) {
+      const n = npcs[i];
+      if (npcOwner || n.tutorial) updateNpc(n, dt, pls); else mirrorNpc(n, dt);
+    }
   }
-  netTick(dt);
   updatePeers(dt);
   updateFood(dt);
   updateCamera(dt);
@@ -1707,6 +1919,8 @@ function loop() {
   renderer.render(scene, camera);
 }
 loop();
+// network messages go out on a timer so they keep flowing even if drawing slows down
+setInterval(() => { netTick(0.1); npcNetTick(0.1); }, 100);
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -1714,3 +1928,6 @@ document.addEventListener('visibilitychange', () => {
     if (mode === 'play') { mode = 'menu'; showScreen('menu'); }
   }
 });
+
+// debugging hook, only when running on this computer
+if (location.hostname === 'localhost') window.__dbg = { npcs, net, P, hit: (n, d) => hitNpc(n, d), save: () => save, get owner() { return npcOwner; } };
