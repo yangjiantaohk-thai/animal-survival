@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#2b5d34" />
+  <title>Animal for Survival</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="stats">
+      <div id="lvRow"><b id="lvText"></b><div class="bar xp"><i id="xpBar"></i></div></div>
+      <div class="row"><span>❤️</span><div class="bar hp"><i id="hpBar"></i></div></div>
+      <div class="row"><span>🍖</span><div class="bar food"><i id="foodBar"></i></div></div>
+      <div class="row"><span>💧</span><div class="bar water"><i id="waterBar"></i></div></div>
+      <div class="row"><span>⚡</span><div class="bar stam"><i id="stamBar"></i></div></div>
+    </div>
+    <div id="lives"></div>
+    <div id="topRight">
+      <div id="coins">🪙 <b id="coinNum">0</b></div>
+      <canvas id="minimap" width="240" height="240"></canvas>
+      <button id="menuBtn" aria-label="menu">⏸</button>
+    </div>
+    <div id="compass" class="hidden"><span id="compassArrow">⬆</span><span>🏠</span><span id="compassText"></span></div>
+    <div id="tutorial" class="hidden"><div id="tutStep"></div><div id="tutText"></div></div>
+    <div id="toasts"></div>
+    <div id="target" class="hidden"><span id="targetName"></span><div class="bar hp"><i id="targetBar"></i></div></div>
+    <div id="joyZone"><div id="joyBase"><div id="joyKnob"></div></div></div>
+    <div id="buttons">
+      <div class="col">
+        <button id="btnUp" class="small hidden">▲</button>
+        <button id="btnDown" class="small hidden">▼</button>
+      </div>
+      <div class="col">
+        <button id="btnAct" class="mid hidden"></button>
+        <button id="btnSpecial" class="mid"></button>
+      </div>
+      <button id="btnAttack" class="big"></button>
+    </div>
+    <div id="vignette"></div>
+  </div>
+  <div id="floaters"></div>
+
+  <div id="start" class="screen">
+    <div class="panel">
+      <button class="langBtn" data-i18n="language"></button>
+      <h1 data-i18n="title"></h1>
+      <p class="sub" data-i18n="worldName"></p>
+      <h2 data-i18n="chooseAnimal"></h2>
+      <div id="cards"></div>
+      <p class="coinsLine">🪙 <b id="startCoins">0</b></p>
+      <p class="note" data-i18n="shopSoon"></p>
+      <p class="note" data-i18n="tip"></p>
+    </div>
+  </div>
+
+  <div id="menu" class="screen hidden">
+    <div class="panel small">
+      <button id="resumeBtn" class="wide" data-i18n="resume"></button>
+      <button id="changeBtn" class="wide" data-i18n="changeAnimal"></button>
+      <button class="wide langBtn2" data-i18n="language"></button>
+    </div>
+  </div>
+
+  <div id="dead" class="screen hidden">
+    <div class="panel small">
+      <h1 id="deadTitle"></h1>
+      <p id="deadText"></p>
+      <button id="respawnBtn" class="wide" data-i18n="continue"></button>
+    </div>
+  </div>
+
+  <div id="bigmap" class="screen hidden">
+    <div class="panel map">
+      <canvas id="bigmapCanvas" width="600" height="600"></canvas>
+      <button id="closeMap" class="wide" data-i18n="close"></button>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
