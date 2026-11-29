@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { buildWorld, heightAt, WATERS, ZONES, HOMES, WORLD_R, groundColorAt } from './world.js';
-import { SPECIES, buildModel, animate, flash } from './models.js';
+import { buildWorld, heightAt, HOMES, SPAWN, WORLD_R, groundColorAt, setBiome, B, ZONES } from './world.js';
+import { BIOMES, BIOME_ORDER } from './biomes.js';
+import { SPECIES, SHOP_ORDER, buildModel, animate, flash } from './models.js';
 import { t, toggleLang, applyI18n, nameOf } from './i18n.js';
+import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -13,6 +15,38 @@ const lerpAngle = (a, b, k) => {
   return a + d * k;
 };
 
+// ================= save data =================
+const SAVE_KEY = 'animal-survival-save-v1';
+const CELL = 20, GRID = 25; // exploration grid (500 m / 20 m)
+const STARTERS = ['parrot', 'horse', 'goldfish'];
+let save;
+try { save = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { save = null; }
+if (!save) save = { v: 2, coins: 0, owned: [...STARTERS], tutorialDone: false, explored: {}, zones: [], animals: {} };
+if (!save.v) {
+  // upgrade a Version 1 save
+  const old = save;
+  save = { v: 2, coins: old.coins || 0, owned: [...STARTERS], tutorialDone: false, explored: { grassland: old.explored }, zones: (old.zones || []).map((z) => `grassland:${z}`), animals: {} };
+  for (const sp in old.animals || {}) {
+    const a = old.animals[sp];
+    save.animals[sp] = { level: a.level, xp: a.xp, lives: a.lives, homes: a.homeFound ? { grassland: true } : {}, worlds: ['grassland'] };
+    if (a.tutorialDone) save.tutorialDone = true;
+  }
+}
+const animalSave = (sp) => {
+  const a = (save.animals[sp] ||= { level: 1, xp: 0, lives: 5, homes: {}, worlds: ['grassland'] });
+  a.homes ||= {}; a.worlds ||= ['grassland'];
+  return a;
+};
+const persist = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+const exploredStr = () => (save.explored[B.id] ||= '0'.repeat(GRID * GRID));
+
+// which world to build: a pending trip (after reload) or the last one played
+let pending = null;
+try { pending = JSON.parse(sessionStorage.getItem('as_go')); } catch { pending = null; }
+sessionStorage.removeItem('as_go');
+setBiome(pending?.biome || save.lastBiome || 'grassland');
+save.lastBiome = B.id;
+
 // ================= renderer / scene =================
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -20,37 +54,37 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = B.sky.exposure;
 
 const scene = new THREE.Scene();
-const SKY_FOG = new THREE.Color(0xc4dcec);
+const SKY_FOG = new THREE.Color(B.sky.fog);
 const WATER_FOG = new THREE.Color(0x1f5f6e);
-scene.fog = new THREE.Fog(SKY_FOG, 70, 260);
+scene.fog = new THREE.Fog(SKY_FOG.clone(), B.sky.fogNear, B.sky.fogFar);
 scene.background = SKY_FOG.clone();
 
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1500);
-scene.add(new THREE.HemisphereLight(0xdcecff, 0x4f5f33, 1.15));
-const sun = new THREE.DirectionalLight(0xfff0d0, 2.4);
+scene.add(new THREE.HemisphereLight(B.sky.hemiSky, B.sky.hemiGround, B.sky.hemiI));
+const sunDir = new THREE.Vector3(...B.sky.sunDir).normalize();
+const sun = new THREE.DirectionalLight(B.sky.sun, B.sky.sunI);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 300 });
+Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 320 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 
-// sky dome with a soft gradient and a glowing sun
 const sky = new THREE.Mesh(
   new THREE.SphereGeometry(1000, 32, 16),
   new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunDir: { value: new THREE.Vector3(0.5, 0.7, 0.35).normalize() } },
+    uniforms: { sunDir: { value: sunDir }, top: { value: new THREE.Vector3(...B.sky.top) }, horizon: { value: new THREE.Vector3(...B.sky.horizon) } },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: `varying vec3 vDir; uniform vec3 sunDir;
+    fragmentShader: `varying vec3 vDir; uniform vec3 sunDir; uniform vec3 top; uniform vec3 horizon;
       void main(){
         float h = clamp(vDir.y, 0.0, 1.0);
-        vec3 col = mix(vec3(0.77,0.86,0.93), vec3(0.30,0.55,0.86), pow(h, 0.6));
+        vec3 col = mix(horizon, top, pow(h, 0.6));
         float s = max(dot(normalize(vDir), sunDir), 0.0);
-        col += vec3(1.0,0.9,0.7) * (pow(s, 600.0) * 2.0 + pow(s, 8.0) * 0.18);
+        col += vec3(1.0,0.9,0.7) * (pow(s, 600.0) * 2.0 + pow(s, 40.0) * 0.2);
         gl_FragColor = vec4(col, 1.0);
       }`,
   })
@@ -59,7 +93,6 @@ scene.add(sky);
 
 const world = buildWorld(scene);
 
-// glowing marker above the current animal's home
 const homeBeacon = new THREE.Mesh(
   new THREE.CylinderGeometry(1.2, 1.2, 40, 16, 1, true),
   new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, fog: false })
@@ -77,42 +110,40 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-// ================= save data =================
-const SAVE_KEY = 'animal-survival-save-v1';
-const CELL = 20, GRID = 25; // exploration grid (500 m / 20 m)
-let save;
-try { save = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { save = null; }
-if (!save) save = { coins: 0, explored: '0'.repeat(GRID * GRID), zones: [], animals: {} };
-const animalSave = (sp) => (save.animals[sp] ||= { level: 1, xp: 0, lives: 5, homeFound: false, tutorialDone: false });
-const persist = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
-
 // ================= state =================
-let mode = 'title'; // title | play | menu | dead | map
+let mode = 'title'; // title | play | menu | dead | map | shop | worlds
 const P = {
   sp: null, s: null, m: null, x: 0, y: 0, z: 0, yaw: 0, vy: 0,
   hp: 100, maxHp: 100, hunger: 100, thirst: 100, stamina: 100,
   flying: false, dashT: 0, atkCd: 0, dive: null, eatT: 0, lungeT: 0, invuln: 0,
-  scale: 0.55, alive: true, speedNow: 0, inWater: false, warnT: 0,
+  scale: 0.55, alive: true, speedNow: 0, inWater: false, warnT: 0, stepD: 0, flapT: 0,
 };
 let camYaw = 0, camPitch = 0.28;
 const npcs = [];
 let lastTarget = null;
 let time = 0;
-
 const input = { jx: 0, jy: 0, up: false, down: false, sprint: false, keys: {} };
 
-// ================= helpers =================
 const stageOf = (lv) => (lv <= 2 ? 'baby' : lv <= 5 ? 'young' : 'adult');
 const scaleOf = (lv) => (lv <= 2 ? 0.55 : lv <= 5 ? 0.78 : 1);
 const xpNeed = (lv) => 40 + lv * 30;
 const levelMult = () => 1 + 0.15 * (animalSave(P.sp).level - 1);
+const homeOf = () => HOMES[P.s.type];
 
-function toast(msg) {
+const CALLS = {
+  wolf: 'howl', fox: 'squeak', arcticFox: 'squeak', jaguar: 'roar', snowLeopard: 'roar', tiger: 'roar', lion: 'roar', bear: 'roar', polarBear: 'roar',
+  hawk: 'screech', eagle: 'screech', owl: 'screech', parrotNpc: 'chirp', toucan: 'chirp', elephant: 'trumpet', rhino: 'grunt', bison: 'grunt', tapir: 'grunt',
+  dolphin: 'click', orca: 'click', rabbit: 'squeak', arcticHare: 'squeak', marmot: 'squeak',
+};
+
+// ================= small UI helpers =================
+function toast(msg, sound) {
   const d = document.createElement('div');
   d.className = 'toast';
   d.textContent = msg;
   $('toasts').appendChild(d);
   setTimeout(() => d.remove(), 3000);
+  if (sound) sfx(sound);
 }
 
 const floaters = [];
@@ -165,25 +196,19 @@ function pushOutOfTrees(o, radius) {
 function validFor(s, x, z) {
   if (Math.hypot(x, z) > WORLD_R - 8) return false;
   const h = heightAt(x, z);
-  if (s.type === 'land') return h > 0.4 && h < 40;
+  if (s.type === 'land') return h > 0.4 && h < 45;
   if (s.type === 'water') return h < -1.1;
-  return h < 60;
+  return h < 70;
 }
 
-function randomSpot(s, minDistFromPlayer = 40) {
-  for (let i = 0; i < 80; i++) {
+function randomSpot(s, minDistFromPlayer = 40, sp) {
+  const pref = sp && B.zonePref?.[sp] && ZONES.find((q) => q.id === B.zonePref[sp]);
+  for (let i = 0; i < 300; i++) {
     let x, z;
-    if (s.type === 'water') {
-      const w = Math.random() < 0.7 ? WATERS[0] : WATERS[1 + Math.floor(Math.random() * 2)];
-      const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * w.r * 0.7;
-      x = w.x + Math.cos(a) * d; z = w.z + Math.sin(a) * d;
-    } else if (s.zone && Math.random() < 0.7) {
-      const zn = ZONES.find((q) => q.id === s.zone);
-      const a = Math.random() * 6.28, d = Math.random() * zn.r;
-      x = zn.x + Math.cos(a) * d; z = zn.z + Math.sin(a) * d;
-    } else {
-      x = rand(-190, 190); z = rand(-190, 190);
-    }
+    if (pref && Math.random() < 0.7) {
+      const a = Math.random() * 6.28, d = Math.random() * pref.r;
+      x = pref.x + Math.cos(a) * d; z = pref.z + Math.sin(a) * d;
+    } else { x = rand(-200, 200); z = rand(-200, 200); }
     if (!validFor(s, x, z)) continue;
     if (P.sp && Math.hypot(x - P.x, z - P.z) < minDistFromPlayer) continue;
     return { x, z };
@@ -193,7 +218,7 @@ function randomSpot(s, minDistFromPlayer = 40) {
 
 function spawnNpc(sp, at) {
   const s = SPECIES[sp];
-  const spot = at || randomSpot(s);
+  const spot = at || randomSpot(s, 40, sp);
   if (!spot) return null;
   const m = buildModel(sp);
   scene.add(m.root);
@@ -202,7 +227,7 @@ function spawnNpc(sp, at) {
     sp, s, m, x: spot.x, z: spot.z, yaw: Math.random() * 6.28,
     y: s.type === 'water' ? clamp(h + 1.5, h + 0.4, -0.6) : s.type === 'sky' ? Math.max(h, 0) + rand(14, 24) : h,
     hp: s.hp, maxHp: s.hp, tx: spot.x, tz: spot.z, ty: 0, timer: 0, idle: false,
-    atkCd: 0, provoked: 0, hitT: 0, flashT: 0, lungeT: 0, dead: false, deadT: 0, v: 0, tutorial: false,
+    atkCd: 0, provoked: 0, hitT: 0, flashT: 0, lungeT: 0, dead: false, deadT: 0, meat: 0, v: 0, tutorial: false,
   };
   n.ty = n.y;
   npcs.push(n);
@@ -210,11 +235,7 @@ function spawnNpc(sp, at) {
 }
 
 function populate() {
-  for (const sp in SPECIES) {
-    const s = SPECIES[sp];
-    if (!s.ai) continue;
-    for (let i = 0; i < s.count; i++) spawnNpc(sp);
-  }
+  for (const sp in B.npcs) for (let i = 0; i < B.npcs[sp]; i++) spawnNpc(sp);
 }
 
 function playerReachableBy(s) {
@@ -224,7 +245,7 @@ function playerReachableBy(s) {
   const high = P.y - Math.max(g, 0) > 3;
   if (s.type === 'land') return !inWater && !high;
   if (s.type === 'water') return inWater;
-  return P.s.type === 'sky' || !inWater; // hawks can swoop on anything on land
+  return true;
 }
 
 function updateNpc(n, dt) {
@@ -233,9 +254,9 @@ function updateNpc(n, dt) {
     n.deadT += dt;
     m.root.rotation.z = Math.min(Math.PI / 2, n.deadT * 4);
     if (s.type === 'sky') n.y = Math.max(heightAt(n.x, n.z) + 0.2, n.y - 18 * dt);
-    if (s.type === 'water') n.y = Math.min(-0.2, n.y + dt * 0.8);
+    if (s.type === 'water') n.y = Math.max(heightAt(n.x, n.z) + 0.3, n.y - dt * 0.8);
     m.root.position.set(n.x, n.y, n.z);
-    if (n.deadT > 4) {
+    if (n.deadT > 45 || n.meat <= 0) {
       scene.remove(m.root);
       npcs.splice(npcs.indexOf(n), 1);
       if (!n.tutorial) setTimeout(() => spawnNpc(n.sp), 15000);
@@ -245,16 +266,19 @@ function updateNpc(n, dt) {
   n.atkCd -= dt; n.provoked -= dt; n.hitT -= dt; n.timer -= dt; n.lungeT -= dt;
   if (n.flashT > 0) { n.flashT -= dt; if (n.flashT <= 0) flash(m, false); }
 
-  const dx = P.x - n.x, dz = P.z - n.z;
+  const hasPlayer = !!P.sp;
+  const dx = hasPlayer ? P.x - n.x : 999, dz = hasPlayer ? P.z - n.z : 999;
   const dist = Math.hypot(dx, dz);
-  const dist3 = Math.hypot(dx, P.y - n.y, dz);
-  const far = dist > 160;
+  const dist3 = hasPlayer ? Math.hypot(dx, P.y - n.y, dz) : 999;
+  const far = hasPlayer ? dist > 170 : Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > 170;
   m.root.visible = !far;
 
   let behaviour = 'wander', spd = s.speed * 0.3;
   const playing = mode === 'play' && P.alive;
-  if (s.ai === 'flee' && playing && (dist < 9 || n.provoked > 0) && dist < 35) { behaviour = 'flee'; spd = s.speed; }
-  else if (s.ai === 'defend' && n.provoked > 0 && playing && playerReachableBy(s) && dist < 45) { behaviour = 'chase'; spd = s.speed * 0.95; }
+  // plant eaters run away when you come close (or always, if you hurt them)
+  const scary = P.s && (P.s.diet === 'meat' || P.s.radius > s.radius * 1.5);
+  if (s.ai === 'flee' && playing && dist < 35 && (n.provoked > 0 || dist < (scary ? 14 : 8))) { behaviour = 'flee'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.6) * 0.85; }
+  else if (s.ai === 'defend' && n.provoked > 0 && playing && playerReachableBy(s) && dist < 45) { behaviour = 'chase'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.5) * 0.7; }
 
   let tx, tz;
   if (behaviour === 'chase') { tx = P.x; tz = P.z; }
@@ -311,24 +335,38 @@ function updateNpc(n, dt) {
   }
 }
 
+let callT = 8;
+function ambientCalls(dt) {
+  callT -= dt;
+  if (callT > 0 || !P.sp) return;
+  callT = rand(8, 18);
+  const near = npcs.filter((n) => !n.dead && CALLS[n.sp] && Math.hypot(n.x - P.x, n.z - P.z) < 70);
+  if (!near.length) return;
+  const n = near[Math.floor(Math.random() * near.length)];
+  call(CALLS[n.sp], 1 - Math.hypot(n.x - P.x, n.z - P.z) / 70);
+}
+
 function hitNpc(n, dmg) {
   dmg = Math.round(dmg);
+  if (n.provoked <= 0 && CALLS[n.sp]) call(CALLS[n.sp], 0.8);
   n.hp -= dmg;
   n.hitT = 4;
   n.provoked = 25;
   n.flashT = 0.15;
   flash(n.m, true);
   lastTarget = n;
-  // small knockback
+  sfx('hit');
   const dx = n.x - P.x, dz = n.z - P.z, d = Math.hypot(dx, dz) || 1;
   const kx = n.x + (dx / d) * 0.8, kz = n.z + (dz / d) * 0.8;
   if (validFor(n.s, kx, kz)) { n.x = kx; n.z = kz; }
   floatText(`-${dmg}`, new THREE.Vector3(n.x, n.y + 1.5 * (n.s.radius + 0.5), n.z), '#ffd54f');
   if (n.hp <= 0) {
     n.dead = true;
+    n.meat = 100;
     flash(n.m, false);
     save.coins += n.s.coins;
     floatText(`+${n.s.coins} 🪙`, new THREE.Vector3(n.x, n.y + 2.4, n.z), '#ffe082');
+    sfx('coin');
     addXp(n.s.xp);
     tutEvent('attack');
     persist();
@@ -337,14 +375,14 @@ function hitNpc(n, dmg) {
 
 // ================= player =================
 function spawnPointFor(sp) {
-  const a = animalSave(sp);
-  if (a.homeFound) {
-    const H = HOMES[sp];
-    if (sp === 'parrot') return { x: H.x, y: heightAt(H.x, H.z + 2), z: H.z + 2 };
+  const s = SPECIES[sp], a = animalSave(sp);
+  const H = HOMES[s.type];
+  if (a.homes[B.id]) {
+    if (s.type === 'sky') return { x: H.ground.x, y: heightAt(H.ground.x, H.ground.z), z: H.ground.z };
     return { x: H.x, y: H.y, z: H.z };
   }
-  if (SPECIES[sp].type === 'water') return { x: 48, y: -2, z: 26 };
-  return { x: 0, y: heightAt(0, 4), z: 4 };
+  if (s.type === 'water') return { ...SPAWN.water };
+  return { x: SPAWN.land.x, y: heightAt(SPAWN.land.x, SPAWN.land.z), z: SPAWN.land.z };
 }
 
 function startGame(sp) {
@@ -353,24 +391,28 @@ function startGame(sp) {
   P.m = buildModel(sp);
   scene.add(P.m.root);
   const a = animalSave(sp);
+  unlockWorlds(a, false);
   P.scale = scaleOf(a.level);
-  const sp0 = spawnPointFor(sp);
-  Object.assign(P, { x: sp0.x, y: sp0.y, z: sp0.z, vy: 0, yaw: 0, flying: false, dive: null, eatT: 0, dashT: 0, alive: true });
+  const p0 = spawnPointFor(sp);
+  Object.assign(P, { x: p0.x, y: p0.y, z: p0.z, vy: 0, yaw: 0, flying: false, dive: null, eatT: 0, dashT: 0, alive: true });
   P.maxHp = Math.round(P.s.hp * levelMult());
   P.hp = P.maxHp; P.hunger = 85; P.thirst = 85; P.stamina = 100;
   camYaw = P.yaw;
-  // keep the start calm: move wild animals away from the spawn point
   for (const n of npcs) {
     if (!n.dead && Math.hypot(n.x - P.x, n.z - P.z) < 25) {
-      const s = randomSpot(n.s);
+      const s = randomSpot(n.s, 40, n.sp);
       if (s) { n.x = s.x; n.z = s.z; n.tx = s.x; n.tz = s.z; }
     }
   }
+  save.lastBiome = B.id;
+  save.lastAnimal = sp;
+  persist();
   mode = 'play';
   showScreen(null);
   $('hud').classList.remove('hidden');
+  $('worldLabel').textContent = `${B.emoji} ${nameOf(B)}`;
   setupButtons();
-  if (!a.tutorialDone) startTutorial();
+  if (!save.tutorialDone) startTutorial();
   else hideTutorial();
   updateHud(true);
 }
@@ -379,11 +421,21 @@ function damagePlayer(dmg) {
   if (!P.alive || P.invuln > 0) return;
   P.hp -= dmg;
   P.invuln = 0.35;
+  sfx('hurt');
   $('vignette').style.opacity = '1';
   setTimeout(() => ($('vignette').style.opacity = '0'), 220);
   floatText(`-${Math.round(dmg)}`, new THREE.Vector3(P.x, P.y + 1.6 * P.scale + 0.6, P.z), '#ff6b6b');
   if (navigator.vibrate) navigator.vibrate(40);
   if (P.hp <= 0) die();
+}
+
+function unlockWorlds(a, announce) {
+  for (const id of BIOME_ORDER) {
+    if (a.level >= BIOMES[id].unlock && !a.worlds.includes(id)) {
+      a.worlds.push(id);
+      if (announce) setTimeout(() => toast(t('newWorld', { name: `${BIOMES[id].emoji} ${nameOf(BIOMES[id])}` }), 'discover'), 1800);
+    }
+  }
 }
 
 function addXp(x) {
@@ -397,9 +449,10 @@ function addXp(x) {
     save.coins += bonus;
     P.maxHp = Math.round(P.s.hp * levelMult());
     P.hp = P.maxHp;
-    toast(`${t('levelUp', { n: a.level })}  +${bonus} 🪙`);
+    toast(`${t('levelUp', { n: a.level })}  +${bonus} 🪙`, 'level');
     const after = stageOf(a.level);
     if (after !== before) setTimeout(() => toast(after === 'young' ? t('grewYoung') : t('grewAdult')), 900);
+    unlockWorlds(a, true);
   }
   persist();
 }
@@ -408,6 +461,7 @@ function die() {
   if (!P.alive) return;
   P.alive = false;
   P.flying = false; P.dive = null;
+  sfx('die');
   const a = animalSave(P.sp);
   a.lives--;
   let over = false;
@@ -423,8 +477,8 @@ function die() {
 
 function respawn() {
   const a = animalSave(P.sp);
-  const sp0 = spawnPointFor(P.sp);
-  Object.assign(P, { x: sp0.x, y: sp0.y, z: sp0.z, vy: 0, alive: true, flying: false, dive: null, eatT: 0, dashT: 0, invuln: 2 });
+  const p0 = spawnPointFor(P.sp);
+  Object.assign(P, { x: p0.x, y: p0.y, z: p0.z, vy: 0, alive: true, flying: false, dive: null, eatT: 0, dashT: 0, invuln: 2 });
   P.scale = scaleOf(a.level);
   P.maxHp = Math.round(P.s.hp * levelMult());
   P.hp = P.maxHp; P.hunger = 75; P.thirst = 75; P.stamina = 100;
@@ -435,16 +489,26 @@ function respawn() {
   updateHud(true);
 }
 
+function nearCarcass() {
+  let best = null, bd = 1e9;
+  for (const n of npcs) {
+    if (!n.dead || n.meat <= 0) continue;
+    const d = Math.hypot(n.x - P.x, n.z - P.z);
+    if (d < 2 + n.s.radius + P.s.radius * P.scale && Math.abs(n.y - P.y) < 2.5 && d < bd) { bd = d; best = n; }
+  }
+  return best;
+}
 function canEat() {
   if (!P.alive || P.flying) return false;
+  if (P.s.diet === 'meat') return !!nearCarcass();
   const g = heightAt(P.x, P.z);
-  if (P.s.type === 'land') return g > 1.2 && g < 30;
+  if (P.s.type === 'land') return g > 1.2 && g < 40;
   if (P.s.type === 'sky') return P.y - g < 1.5 && world.bushes.some((b) => Math.hypot(b.x - P.x, b.z - P.z) < 2.6);
   return P.inWater && world.plants.some((p) => Math.hypot(p.x - P.x, p.z - P.z) < 2.5);
 }
 function canDrink() {
   if (!P.alive || P.flying || P.s.type === 'water') return false;
-  return P.y - heightAt(P.x, P.z) < 1.5 && nearWater(P.x, P.z, 2.2 + P.s.radius);
+  return P.y - heightAt(P.x, P.z) < 1.5 && nearWater(P.x, P.z, 2.2 + P.s.radius * P.scale);
 }
 
 function doAct() {
@@ -453,8 +517,13 @@ function doAct() {
   if (!e && !d) return;
   const drink = d && (!e || P.thirst < P.hunger);
   P.eatT = 0.9;
-  if (drink) { P.thirst = Math.min(100, P.thirst + 30); tutEvent('drink'); }
-  else { P.hunger = Math.min(100, P.hunger + 25); tutEvent('eat'); }
+  if (drink) { P.thirst = Math.min(100, P.thirst + 30); sfx('drink'); tutEvent('drink'); }
+  else {
+    if (P.s.diet === 'meat') { const c = nearCarcass(); if (c) c.meat -= 34; }
+    P.hunger = Math.min(100, P.hunger + (P.s.diet === 'meat' ? 35 : 25));
+    sfx('eat');
+    tutEvent('eat');
+  }
 }
 
 function doSpecial() {
@@ -462,10 +531,10 @@ function doSpecial() {
   const s = P.s;
   if (s.type === 'sky') {
     if (P.flying) { P.flying = false; }
-    else if (P.stamina > 10) { P.flying = true; P.y += 1.5; tutEvent('special'); }
+    else if (P.stamina > 10) { P.flying = true; P.y += 1.5; sfx('flap'); tutEvent('special'); }
     else toast(t('tooTired'));
   } else if (s.type === 'water') {
-    if (P.stamina >= 20 && P.dashT <= 0) { P.dashT = 0.7; P.stamina -= 20; tutEvent('special'); }
+    if (P.stamina >= 20 && P.dashT <= 0) { P.dashT = 0.7; P.stamina -= 20; sfx('dash'); tutEvent('special'); }
   }
   setupButtons();
 }
@@ -475,6 +544,7 @@ function attack() {
   const s = P.s;
   P.atkCd = 0.55;
   P.lungeT = 0.3;
+  sfx('swing');
   const atk = s.atk * levelMult();
   if (s.type === 'sky' && P.flying) {
     let best = null, bd = 1e9;
@@ -492,14 +562,14 @@ function attack() {
     const dx = n.x - P.x, dz = n.z - P.z, dy = n.y - P.y;
     const d = Math.hypot(dx, dz);
     const reach = 1.3 + s.radius * P.scale + n.s.radius;
-    if (d > reach || Math.abs(dy) > 2 + n.s.radius) continue;
+    if (d > reach || Math.abs(dy) > 2 + n.s.radius + s.eye * P.scale) continue;
     const facing = d < 0.8 ? 1 : (dx * fx + dz * fz) / d;
     if (facing < 0.2) continue;
     const score = d - facing;
     if (score < bs) { bs = score; best = n; }
   }
   if (best) {
-    const sprinting = s.type === 'land' && input.sprint && P.speedNow > 8;
+    const sprinting = s.type === 'land' && input.sprint && P.speedNow > s.speed * 1.2;
     const mult = sprinting ? 1.8 : P.dashT > 0 ? 1.6 : 1;
     hitNpc(best, atk * mult * rand(0.9, 1.1));
   }
@@ -508,8 +578,7 @@ function attack() {
 function updatePlayer(dt) {
   const s = P.s, m = P.m;
   const a = animalSave(P.sp);
-  const targetScale = scaleOf(a.level);
-  P.scale += (targetScale - P.scale) * Math.min(1, dt * 1.5);
+  P.scale += (scaleOf(a.level) - P.scale) * Math.min(1, dt * 1.5);
 
   if (!P.alive) {
     m.root.rotation.z = Math.min(Math.PI / 2, m.root.rotation.z + dt * 3);
@@ -520,7 +589,6 @@ function updatePlayer(dt) {
   P.atkCd -= dt; P.invuln -= dt; P.lungeT -= dt; P.warnT -= dt;
   if (P.eatT > 0) P.eatT -= dt;
 
-  // ----- input direction relative to camera
   let ix = input.jx, iy = input.jy;
   const k = input.keys;
   if (k.KeyW || k.ArrowUp) iy -= 1;
@@ -535,6 +603,7 @@ function updatePlayer(dt) {
   if (dl > 0) { dx /= dl; dz /= dl; }
 
   const g0 = heightAt(P.x, P.z);
+  const wasInWater = P.inWater;
   P.inWater = g0 < -0.4;
   const grow = (P.scale - 0.55) / 0.45;
   let speed = s.speed * (0.8 + 0.2 * grow);
@@ -544,7 +613,7 @@ function updatePlayer(dt) {
     speed = s.sprint * (0.8 + 0.2 * grow);
     P.stamina -= 16 * dt;
     usingStamina = true;
-    if (P.speedNow > 8) tutEvent('special');
+    tutEvent('special');
   }
   if (s.type === 'sky' && P.flying) {
     speed = s.flySpeed;
@@ -554,13 +623,12 @@ function updatePlayer(dt) {
   }
   if (s.type === 'water') {
     if (P.dashT > 0) { speed = s.dash; P.dashT -= dt; usingStamina = true; }
-    if (!P.inWater) speed *= 0.3;
+    if (!P.inWater) speed *= s.landTime > 30 ? 0.7 : 0.3;
   }
-  if (s.type !== 'water' && P.inWater && !P.flying) speed *= 0.45; // paddling in deep water
+  if (s.type !== 'water' && P.inWater && !P.flying) speed *= 0.45;
   if (!usingStamina) P.stamina = Math.min(100, P.stamina + 14 * dt);
   P.stamina = Math.max(0, P.stamina);
 
-  // ----- dive attack
   if (P.dive) {
     const n = P.dive.n;
     P.dive.t += dt;
@@ -582,10 +650,8 @@ function updatePlayer(dt) {
     const nx = P.x + dx * step, nz = P.z + dz * step;
     const nh = heightAt(nx, nz);
     let ok = Math.hypot(nx, nz) < WORLD_R;
-    // land animals cannot walk from the shore into deep water
     if (s.type !== 'water' && !P.flying && nh < -0.7 && g0 >= -0.7) ok = false;
-    // too steep to climb (unless flying)
-    if (!(s.type === 'sky' && P.flying) && nh - g0 > step * 1.6 + 0.05 && nh > 1) ok = false;
+    if (!(s.type === 'sky' && P.flying) && !s.climber && nh - g0 > step * 1.6 + 0.05 && nh > 1) ok = false;
     if (ok) {
       P.x = nx; P.z = nz;
       if (!(P.flying && P.y - nh > 6) && !(s.type === 'water' && P.inWater)) pushOutOfTrees(P, s.radius * P.scale);
@@ -594,35 +660,41 @@ function updatePlayer(dt) {
     P.speedNow = ok ? speed * mag : 0;
   } else P.speedNow = 0;
 
-  // ----- vertical movement
+  // vertical
   const g = heightAt(P.x, P.z);
   P.inWater = g < -0.4;
   let v = 0;
   if (input.up || k.Space) v += 1;
-  if (input.down || k.ShiftLeft && s.type !== 'land') v -= 1;
+  if (input.down || (k.ShiftLeft && s.type !== 'land')) v -= 1;
   if (s.type === 'sky' && P.flying) {
     if (!P.dive) P.y += v * 9 * dt;
     const floor = Math.max(g, 0.2) + 0.4;
     if (P.y <= floor + 0.05 && v < 0) { P.flying = false; setupButtons(); }
-    P.y = clamp(P.y, floor, Math.max(g, 0) + 70);
+    P.y = clamp(P.y, floor, Math.max(g, 0) + 80);
+    P.flapT -= dt;
+    if (P.flapT <= 0) { sfx('flap', 0.5); P.flapT = v > 0 ? 0.3 : 0.7; }
   } else if (s.type === 'water' && P.inWater) {
     P.y += v * 5 * dt;
     P.y = clamp(P.y, g + 0.3 * P.scale + 0.15, -0.35);
     P.vy = 0;
   } else {
-    const floor = s.type !== 'water' && g < -0.4 ? -0.35 * P.scale : g; // float on deep water
+    const floor = s.type !== 'water' && g < -0.4 ? -0.35 * P.scale : g;
     P.vy -= 30 * dt;
     P.y += P.vy * dt;
     if (P.y <= floor) { P.y = floor; P.vy = 0; }
+    // footsteps
+    P.stepD += P.speedNow * dt;
+    if (P.stepD > 0.9 + P.scale * s.radius) { P.stepD = 0; if (!P.inWater) sfx('step', Math.min(1, 0.4 + s.radius)); }
   }
+  if (P.inWater !== wasInWater && s.type !== 'water') sfx('splash', 0.6);
 
-  // ----- survival
+  // survival
   P.hunger -= dt * 0.33;
   if (s.type === 'water') {
     if (P.inWater) P.thirst = Math.min(100, P.thirst + 25 * dt);
     else {
-      P.thirst -= 11 * dt;
-      if (P.warnT <= 0) { toast(t('outOfWater')); P.warnT = 6; }
+      P.thirst -= (100 / (s.landTime || 9)) * dt;
+      if (P.warnT <= 0 && P.thirst < 60) { toast(t('outOfWater')); P.warnT = 6; }
     }
   } else P.thirst -= dt * 0.42;
   P.hunger = Math.max(0, P.hunger);
@@ -634,21 +706,18 @@ function updatePlayer(dt) {
   } else if (P.hunger > 30 && P.thirst > 30) {
     P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.008 * dt);
   }
-  // home: safe place, heal quickly
-  const H = HOMES[P.sp];
-  const homeD = Math.hypot(P.x - H.x, P.y - H.y, P.z - H.z);
-  if (homeD < H.r) {
-    if (!a.homeFound) {
-      a.homeFound = true;
+  const H = homeOf();
+  if (Math.hypot(P.x - H.x, P.y - H.y, P.z - H.z) < H.r) {
+    if (!a.homes[B.id]) {
+      a.homes[B.id] = true;
       save.coins += 50;
-      toast(t('homeFound'));
+      toast(t('homeFound'), 'home');
       tutEvent('home');
       persist();
     }
     P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.08 * dt);
   }
 
-  // ----- model
   m.root.scale.setScalar(P.scale);
   m.root.position.set(P.x, P.y, P.z);
   m.root.rotation.y = P.yaw;
@@ -664,37 +733,36 @@ function updatePlayer(dt) {
 const camTarget = new THREE.Vector3();
 let titleAngle = 0;
 function updateCamera(dt) {
-  if (mode === 'title') {
+  if (!P.sp) {
     titleAngle += dt * 0.05;
     const cx = Math.sin(titleAngle) * 70, cz = Math.cos(titleAngle) * 70;
-    camera.position.set(cx, heightAt(cx, cz) + 22, cz);
-    camera.lookAt(20, 4, 10);
+    camera.position.set(cx, Math.max(heightAt(cx, cz), 0) + 22, cz);
+    camera.lookAt(0, 4, 0);
   } else {
     const s = P.s;
-    const eye = (s.eye + 0.4) * P.scale;
-    camTarget.set(P.x, P.y + eye, P.z);
-    const dist = 2.8 + 4.2 * P.scale * (s.type === 'land' ? 1.3 : 0.9) + (P.flying ? 3 : 0);
+    camTarget.set(P.x, P.y + (s.eye + 0.4) * P.scale, P.z);
+    const dist = 2.8 + (2.6 + s.radius * 3.5) * P.scale + (P.flying ? 3 : 0);
     const cp = Math.cos(camPitch);
-    let cx = P.x - Math.sin(camYaw) * cp * dist;
-    let cz = P.z - Math.cos(camYaw) * cp * dist;
+    const cx = P.x - Math.sin(camYaw) * cp * dist;
+    const cz = P.z - Math.cos(camYaw) * cp * dist;
     let cy = camTarget.y + Math.sin(camPitch) * dist;
     cy = Math.max(cy, heightAt(cx, cz) + 0.5);
     _v.set(cx, cy, cz);
     camera.position.lerp(_v, 1 - Math.exp(-10 * dt));
     camera.lookAt(camTarget);
   }
-  // underwater look
   const under = camera.position.y < 0.05 && heightAt(camera.position.x, camera.position.z) < 0;
   scene.fog.color.copy(under ? WATER_FOG : SKY_FOG);
   scene.background.copy(scene.fog.color);
-  scene.fog.near = under ? 1 : 70;
-  scene.fog.far = under ? 38 : 260;
+  scene.fog.near = under ? 1 : B.sky.fogNear;
+  scene.fog.far = under ? 38 : B.sky.fogFar;
   sky.visible = !under;
 
-  const fx = mode === 'title' ? 20 : P.x, fz = mode === 'title' ? 10 : P.z, fy = mode === 'title' ? 4 : P.y;
-  sun.position.set(fx + 50, fy + 70, fz + 35);
-  sun.target.position.set(fx, fy, fz);
+  const f = P.sp ? P : { x: 0, y: 4, z: 0 };
+  sun.position.set(f.x + sunDir.x * 100, f.y + sunDir.y * 100, f.z + sunDir.z * 100);
+  sun.target.position.set(f.x, f.y, f.z);
   sky.position.copy(camera.position);
+  updateAmbience({ biome: B.id, underwater: under, height: P.sp ? P.y - Math.max(0, heightAt(P.x, P.z)) : 10, dt, flying: P.flying });
 }
 
 // ================= exploration & minimap =================
@@ -704,30 +772,32 @@ function updateExploration(dt) {
   exploreT -= dt;
   if (exploreT > 0) return;
   exploreT = 0.4;
+  let ex = exploredStr();
   const cx = Math.floor((P.x + 250) / CELL), cz = Math.floor((P.z + 250) / CELL);
   let changed = false;
   for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
     const x = cx + ox, z = cz + oz;
     if (x < 0 || z < 0 || x >= GRID || z >= GRID) continue;
     const i = z * GRID + x;
-    if (save.explored[i] === '0') {
-      save.explored = save.explored.slice(0, i) + '1' + save.explored.slice(i + 1);
+    if (ex[i] === '0') {
+      ex = ex.slice(0, i) + '1' + ex.slice(i + 1);
       if (ox === 0 && oz === 0) save.coins += 1;
       changed = true;
     }
   }
+  save.explored[B.id] = ex;
   for (const zn of ZONES) {
-    if (!save.zones.includes(zn.id) && Math.hypot(P.x - zn.x, P.z - zn.z) < zn.r) {
-      save.zones.push(zn.id);
+    const key = `${B.id}:${zn.id}`;
+    if (!save.zones.includes(key) && Math.hypot(P.x - zn.x, P.z - zn.z) < zn.r) {
+      save.zones.push(key);
       save.coins += ZONE_COINS;
-      toast(t('newPlace', { name: nameOf(zn), c: ZONE_COINS }));
+      toast(t('newPlace', { name: nameOf(zn), c: ZONE_COINS }), 'discover');
       changed = true;
     }
   }
   if (changed) persist();
 }
 
-// pre-render the world map once (1 px = 2 m)
 const baseMap = document.createElement('canvas');
 baseMap.width = baseMap.height = 250;
 {
@@ -750,23 +820,22 @@ baseMap.width = baseMap.height = 250;
 }
 
 function drawMap(ctx, size, cx, cz, span, labels) {
-  // span = metres shown across
   const k = size / span;
   const ox = cx - span / 2, oz = cz - span / 2;
   ctx.fillStyle = '#1a2a1d';
   ctx.fillRect(0, 0, size, size);
   ctx.drawImage(baseMap, (ox + 250) / 2, (oz + 250) / 2, span / 2, span / 2, 0, 0, size, size);
+  const ex = exploredStr();
   ctx.fillStyle = 'rgba(20,28,22,0.88)';
   for (let z = 0; z < GRID; z++) for (let x = 0; x < GRID; x++) {
-    if (save.explored[z * GRID + x] === '1') continue;
-    const wx = x * CELL - 250, wz = z * CELL - 250;
-    ctx.fillRect((wx - ox) * k - 0.5, (wz - oz) * k - 0.5, CELL * k + 1, CELL * k + 1);
+    if (ex[z * GRID + x] === '1') continue;
+    ctx.fillRect((x * CELL - 250 - ox) * k - 0.5, (z * CELL - 250 - oz) * k - 0.5, CELL * k + 1, CELL * k + 1);
   }
-  const H = HOMES[P.sp];
+  const H = homeOf();
   const a = animalSave(P.sp);
-  if (a.homeFound || !a.tutorialDone) {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (a.homes[B.id] || !save.tutorialDone || true) {
     ctx.font = `${Math.round(size / 11)}px sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('🏠', (H.x - ox) * k, (H.z - oz) * k);
   }
   if (labels) {
@@ -775,13 +844,12 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     ctx.strokeStyle = 'rgba(0,0,0,.7)';
     ctx.lineWidth = 3;
     for (const zn of ZONES) {
-      if (!save.zones.includes(zn.id)) continue;
+      if (!save.zones.includes(`${B.id}:${zn.id}`)) continue;
       const x = (zn.x - ox) * k, y = (zn.z - oz) * k;
       ctx.strokeText(nameOf(zn), x, y + 18);
       ctx.fillText(nameOf(zn), x, y + 18);
     }
   }
-  // player arrow
   ctx.save();
   ctx.translate((P.x - ox) * k, (P.z - oz) * k);
   ctx.rotate(Math.PI - P.yaw);
@@ -802,7 +870,6 @@ function updateMinimap(dt) {
   mapT = 0.15;
   const c = $('minimap'), ctx = c.getContext('2d');
   drawMap(ctx, c.width, P.x, P.z, 160, false);
-  // nearby animals
   const k = c.width / 160;
   for (const n of npcs) {
     if (n.dead) continue;
@@ -842,12 +909,10 @@ function updateHud(force) {
   const ud = (P.s.type === 'sky' && P.flying) || (P.s.type === 'water' && P.inWater);
   $('btnUp').classList.toggle('hidden', !ud);
   $('btnDown').classList.toggle('hidden', !ud);
-  const atk = $('btnAttack');
-  atk.textContent = P.s.type === 'sky' && P.flying ? t('dive') : P.s.type === 'land' && input.sprint ? t('charge') : P.dashT > 0 ? t('tailSlap') : t(P.s.attack);
+  $('btnAttack').textContent = P.s.type === 'sky' && P.flying ? t('dive') : P.s.type === 'land' && input.sprint ? t('charge') : P.dashT > 0 ? t('tailSlap') : t(P.s.attack);
 
-  // home compass
-  const H = HOMES[P.sp];
-  const showCompass = !a.homeFound && (a.tutorialDone || tut.steps[tut.i] === 'home');
+  const H = homeOf();
+  const showCompass = !a.homes[B.id] && (save.tutorialDone || tut.steps[tut.i] === 'home');
   $('compass').classList.toggle('hidden', !showCompass);
   homeBeacon.visible = showCompass;
   if (showCompass) {
@@ -857,7 +922,6 @@ function updateHud(force) {
     homeBeacon.position.set(H.x, H.y + 20, H.z);
   }
 
-  // target health
   const tg = lastTarget;
   const showT = tg && !tg.dead && tg.hitT > 0;
   $('target').classList.toggle('hidden', !showT);
@@ -869,8 +933,7 @@ function updateHud(force) {
 
 function setupButtons() {
   const s = P.s;
-  const sp = $('btnSpecial');
-  sp.textContent = s.type === 'sky' ? (P.flying ? t('landBtn') : t('fly')) : s.type === 'land' ? t('sprint') : t('dash');
+  $('btnSpecial').textContent = s.type === 'sky' ? (P.flying ? t('landBtn') : t('fly')) : s.type === 'land' ? t('sprint') : t('dash');
   updateHud(true);
 }
 
@@ -878,7 +941,8 @@ function setupButtons() {
 const tut = { steps: [], i: 0, moved: 0, looked: 0, landT: 0 };
 function startTutorial() {
   const type = P.s.type;
-  tut.steps = ['move', 'look', 'special', type === 'water' ? 'land' : 'drink', 'eat', 'attack', 'home'];
+  const food = P.s.diet === 'meat' ? ['attack', 'eat'] : ['eat', 'attack'];
+  tut.steps = ['move', 'look', 'special', type === 'water' ? 'land' : 'drink', ...food, 'home'];
   tut.i = 0; tut.moved = 0; tut.looked = 0; tut.landT = 0;
   $('tutorial').classList.remove('hidden');
   showTutStep();
@@ -888,8 +952,8 @@ function hideTutorial() {
   $('tutorial').classList.add('hidden');
 }
 function tutText(step) {
-  const type = P.s.type;
-  if (['special', 'eat', 'home'].includes(step)) return t(`tut_${step}_${type}`);
+  if (step === 'eat' && P.s.diet === 'meat') return t('tut_eat_meat');
+  if (['special', 'eat', 'home'].includes(step)) return t(`tut_${step}_${P.s.type}`);
   return t(`tut_${step}`);
 }
 function showTutStep() {
@@ -898,7 +962,6 @@ function showTutStep() {
   $('tutStep').textContent = t('step', { i: tut.i + 1, n: tut.steps.length });
   $('tutText').textContent = tutText(step);
   if (step === 'attack') {
-    // a harmless animal appears in front of the player
     const sp = P.s.type === 'water' ? 'minnow' : 'rabbit';
     const s = SPECIES[sp];
     for (let i = 0; i < 20; i++) {
@@ -916,11 +979,10 @@ function tutEvent(name) {
   if (!tut.steps.length || tut.steps[tut.i] !== name) return;
   tut.i++;
   if (tut.i >= tut.steps.length) {
-    const a = animalSave(P.sp);
-    a.tutorialDone = true;
+    save.tutorialDone = true;
     save.coins += 30;
     persist();
-    setTimeout(() => toast(t('tutDone')), 1200);
+    setTimeout(() => toast(t('tutDone'), 'level'), 1200);
     hideTutorial();
   } else showTutStep();
 }
@@ -930,46 +992,120 @@ function updateTutorial(dt) {
   if (step === 'move' && tut.moved > 8) tutEvent('move');
   if (step === 'look' && tut.looked > 120) tutEvent('look');
   if (step === 'land') { tut.landT += dt; if (tut.landT > 7) tutEvent('land'); }
-  // skip "home" if found earlier by accident
-  if (step === 'home' && animalSave(P.sp).homeFound) tutEvent('home');
+  if (step === 'home' && animalSave(P.sp).homes[B.id]) tutEvent('home');
 }
 
-// ================= screens =================
+// ================= screens: start, shop, worlds =================
+const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds'];
 function showScreen(id) {
-  for (const s of ['start', 'menu', 'dead', 'bigmap']) $(s).classList.toggle('hidden', s !== id);
+  for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
+  $('soundBtn2').textContent = `${isMuted() ? '🔇' : '🔊'} ${t('sound')}`;
 }
 
-function renderCards() {
+function animalCard(sp, extra) {
+  const s = SPECIES[sp], a = animalSave(sp);
+  const b = document.createElement('button');
+  b.className = 'card';
+  b.innerHTML = `<div class="emoji">${s.emoji}</div><div class="name">${nameOf(s)}</div>
+    <div class="type ${s.type}">${t(s.type)}</div> <span class="diet">${s.diet === 'meat' ? '🍖' : '🌿'}</span>
+    <div class="info">${extra ?? `${t('lv')} ${a.level} · ${t(stageOf(a.level))}<br>${'❤️'.repeat(a.lives)}`}</div>`;
+  return b;
+}
+
+function renderStart() {
   const box = $('cards');
   box.innerHTML = '';
-  for (const sp of ['parrot', 'horse', 'goldfish']) {
-    const s = SPECIES[sp], a = animalSave(sp);
-    const b = document.createElement('button');
-    b.className = 'card';
-    b.innerHTML = `<div class="emoji">${s.emoji}</div><div class="name">${nameOf(s)}</div>
-      <div class="type ${s.type}">${t(s.type)}</div>
-      <div class="info">${t('lv')} ${a.level} · ${t(stageOf(a.level))}<br>${'❤️'.repeat(a.lives)}</div>`;
-    b.addEventListener('click', () => startGame(sp));
+  for (const sp of SHOP_ORDER.filter((k) => save.owned.includes(k))) {
+    const b = animalCard(sp);
+    b.addEventListener('click', () => { sfx('click'); openWorlds(sp); });
     box.appendChild(b);
   }
   $('startCoins').textContent = save.coins;
+  $('soundBtn').textContent = isMuted() ? '🔇' : '🔊';
+}
+
+let shopFilter = 'all';
+function openShop() {
+  mode = 'shop';
+  showScreen('shop');
+  renderShop();
+}
+function renderShop() {
+  $('shopCoins').textContent = save.coins;
+  document.querySelectorAll('#shopTabs button').forEach((b) => b.classList.toggle('on', b.dataset.f === shopFilter));
+  const box = $('shopCards');
+  box.innerHTML = '';
+  for (const sp of SHOP_ORDER) {
+    const s = SPECIES[sp];
+    if (shopFilter !== 'all' && s.type !== shopFilter) continue;
+    const owned = save.owned.includes(sp);
+    const stats = `❤️ ${s.hp} · ⚔️ ${s.atk}`;
+    const b = animalCard(sp, `${stats}<br><b class="${owned ? 'own' : save.coins >= s.price ? 'can' : 'cant'}">${owned ? t('owned') : `🪙 ${s.price}`}</b>`);
+    b.addEventListener('click', () => {
+      if (owned) { sfx('click'); openWorlds(sp); return; }
+      if (save.coins < s.price) { toast(t('notEnough', { n: s.price - save.coins })); return; }
+      save.coins -= s.price;
+      save.owned.push(sp);
+      persist();
+      toast(t('bought', { name: nameOf(s) }), 'buy');
+      renderShop();
+    });
+    box.appendChild(b);
+  }
+}
+
+let worldsFor = null;
+function openWorlds(sp) {
+  worldsFor = sp;
+  const a = animalSave(sp);
+  unlockWorlds(a, false);
+  mode = 'worlds';
+  showScreen('worlds');
+  $('worldsTitle').textContent = `${SPECIES[sp].emoji} ${nameOf(SPECIES[sp])} · ${t('lv')} ${a.level}`;
+  const box = $('worldCards');
+  box.innerHTML = '';
+  for (const id of BIOME_ORDER) {
+    const w = BIOMES[id];
+    const open = a.worlds.includes(id);
+    const b = document.createElement('button');
+    b.className = `card world ${open ? '' : 'locked'}`;
+    b.innerHTML = `<div class="emoji">${open ? w.emoji : '🔒'}</div><div class="name">${nameOf(w)}</div>
+      <div class="info">${open ? (a.homes[id] ? '🏠 ✓' : '') : t('reachLv', { n: w.unlock })}</div>`;
+    b.addEventListener('click', () => {
+      if (!open) { toast(t('reachLv', { n: w.unlock })); return; }
+      sfx('click');
+      travel(sp, id);
+    });
+    box.appendChild(b);
+  }
+}
+
+function travel(sp, biome) {
+  if (biome === B.id) { startGame(sp); return; }
+  persist();
+  sessionStorage.setItem('as_go', JSON.stringify({ sp, biome }));
+  $('loading').classList.remove('hidden');
+  setTimeout(() => location.reload(), 50);
 }
 
 function goTitle() {
   mode = 'title';
   if (P.m) { scene.remove(P.m.root); P.m = null; }
-  P.sp = null;
+  P.sp = null; P.s = null;
   hideTutorial();
   $('hud').classList.add('hidden');
-  renderCards();
+  renderStart();
   showScreen('start');
 }
 
 function refreshLang() {
   applyI18n();
-  renderCards();
+  renderStart();
+  if (mode === 'shop') renderShop();
+  if (mode === 'worlds') openWorlds(worldsFor);
   if (P.sp) {
     setupButtons();
+    $('worldLabel').textContent = `${B.emoji} ${nameOf(B)}`;
     if (tut.steps.length) showTutStep();
   }
 }
@@ -985,16 +1121,14 @@ function bindHold(id, on, off) {
 }
 bindHold('btnAttack', attack);
 bindHold('btnAct', doAct);
-bindHold('btnSpecial', () => { if (P.s.type === 'land') input.sprint = true; else doSpecial(); }, () => { input.sprint = false; });
+bindHold('btnSpecial', () => { if (P.s.type === 'land') { input.sprint = true; sfx('dash'); } else doSpecial(); }, () => { input.sprint = false; });
 bindHold('btnUp', () => (input.up = true), () => (input.up = false));
 bindHold('btnDown', () => (input.down = true), () => (input.down = false));
 
-// joystick
 {
   const zone = $('joyZone'), base = $('joyBase'), knob = $('joyKnob');
   let id = null, bx = 0, by = 0;
   const R = 50;
-  const home = () => { base.style.left = ''; base.style.top = ''; base.style.bottom = ''; };
   zone.addEventListener('pointerdown', (e) => {
     if (id !== null) return;
     id = e.pointerId;
@@ -1014,13 +1148,12 @@ bindHold('btnDown', () => (input.down = true), () => (input.down = false));
     if (e.pointerId !== id) return;
     id = null; input.jx = 0; input.jy = 0;
     knob.style.transform = '';
-    home();
+    base.style.left = ''; base.style.top = ''; base.style.bottom = '';
   };
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
 }
 
-// drag anywhere else on the screen to look around
 {
   const looks = new Map();
   canvas.addEventListener('pointerdown', (e) => { looks.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId); });
@@ -1038,7 +1171,6 @@ bindHold('btnDown', () => (input.down = true), () => (input.down = false));
   canvas.addEventListener('pointercancel', end);
 }
 
-// keyboard (for testing on a computer)
 addEventListener('keydown', (e) => {
   input.keys[e.code] = true;
   if (mode !== 'play') return;
@@ -1052,6 +1184,9 @@ addEventListener('keyup', (e) => {
   input.keys[e.code] = false;
   if (e.code === 'ShiftLeft') input.sprint = false;
 });
+// sound can only start after the first touch or click
+addEventListener('pointerdown', initAudio, { capture: true });
+addEventListener('keydown', initAudio, { capture: true });
 
 function openMap() {
   mode = 'map';
@@ -1060,41 +1195,56 @@ function openMap() {
   drawMap(c.getContext('2d'), c.width, 0, 0, 480, true);
 }
 
-$('menuBtn').addEventListener('click', () => { mode = 'menu'; showScreen('menu'); });
+const toggleSound = () => {
+  const m = toggleMute();
+  $('soundBtn').textContent = m ? '🔇' : '🔊';
+  $('soundBtn2').textContent = `${m ? '🔇' : '🔊'} ${t('sound')}`;
+};
+
+$('menuBtn').addEventListener('click', () => { mode = 'menu'; showScreen('menu'); $('soundBtn2').textContent = `${isMuted() ? '🔇' : '🔊'} ${t('sound')}`; });
 $('resumeBtn').addEventListener('click', () => { mode = 'play'; showScreen(null); });
+$('travelBtn').addEventListener('click', () => openWorlds(P.sp));
 $('changeBtn').addEventListener('click', goTitle);
 $('respawnBtn').addEventListener('click', respawn);
 $('minimap').addEventListener('click', openMap);
 $('closeMap').addEventListener('click', () => { mode = 'play'; showScreen(null); });
+$('shopBtn').addEventListener('click', () => { sfx('click'); openShop(); });
+$('shopBack').addEventListener('click', goTitle);
+$('worldsBack').addEventListener('click', () => { if (P.sp) { mode = 'menu'; showScreen('menu'); } else goTitle(); });
+$('soundBtn').addEventListener('click', toggleSound);
+$('soundBtn2').addEventListener('click', toggleSound);
+document.querySelectorAll('#shopTabs button').forEach((b) => b.addEventListener('click', () => { shopFilter = b.dataset.f; renderShop(); }));
 document.querySelectorAll('.langBtn, .langBtn2').forEach((b) => b.addEventListener('click', () => { toggleLang(); refreshLang(); }));
-document.addEventListener('gesturestart', (e) => e.preventDefault()); // stop iOS pinch zoom
+document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // ================= main loop =================
 populate();
 applyI18n();
-goTitle();
+if (pending?.sp && save.owned.includes(pending.sp)) startGame(pending.sp);
+else goTitle();
+$('loading').classList.add('hidden');
 
 const clock = new THREE.Clock();
-let lastX = 0, lastZ = 0;
 function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(clock.getDelta(), 0.05);
   time += dt;
-  world.update(time);
+  world.update(time, dt, camera.position);
   homeBeacon.material.opacity = 0.16 + Math.sin(time * 3) * 0.06;
 
   if (P.sp && (mode === 'play' || mode === 'dead')) {
-    lastX = P.x; lastZ = P.z;
+    const lx = P.x, lz = P.z;
     updatePlayer(dt);
-    tut.moved += Math.hypot(P.x - lastX, P.z - lastZ);
+    tut.moved += Math.hypot(P.x - lx, P.z - lz);
     if (mode === 'play') {
       updateExploration(dt);
       updateMinimap(dt);
       updateTutorial(dt);
       updateHud();
+      ambientCalls(dt);
     }
   }
-  if (mode === 'title' || mode === 'play' || mode === 'dead') {
+  if (mode !== 'menu' && mode !== 'map') {
     for (let i = npcs.length - 1; i >= 0; i--) updateNpc(npcs[i], dt);
   }
   updateCamera(dt);
@@ -1103,7 +1253,6 @@ function loop() {
 }
 loop();
 
-// save when the page is hidden (switching apps on a phone)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     persist();

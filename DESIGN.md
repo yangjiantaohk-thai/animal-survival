@@ -90,8 +90,8 @@ The **Animal Table (Shop)** shows every animal in the game. When you have enough
 
 The game is big, so we'll build it in steps:
 
-1. **Version 1:** Tutorial, find your home, Grassland, Parrot / Horse / Goldfish, hunger and thirst, attacks, 5 lives, coins, mini-map
-2. **Version 2:** Snow, Rainforest, Mountain and Super World, plus the Animal Shop with more animals
+1. ✅ **Version 1:** Tutorial, find your home, Grassland, Parrot / Horse / Goldfish, hunger and thirst, attacks, 5 lives, coins, mini-map
+2. ✅ **Version 2:** Snow, Rainforest, Mountain and Super World, plus the Animal Shop with more animals
 3. **Version 3:** Online play with friends
 
 ---

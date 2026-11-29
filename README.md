@@ -1,4 +1,4 @@
-# Animal for Survival 🐾 — Version 1
+# Animal for Survival 🐾 — Version 2
 
 A 3D animal survival game for phones, iPads and computers (English / 中文).
 
@@ -23,18 +23,22 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 | Red button | J | Attack (Peck / Kick / Bite; Dive while flying, Charge while sprinting) |
 | Minimap | M | Big map |
 
-## What's in Version 1
+## What's in the game
 
-- Three starter animals: Parrot (sky), Horse (land), Goldfish (water), each starting as a baby and growing up (Baby → Young → Adult)
-- 7-step tutorial ending with "find your home" (tree hole / under a giant oak / lake-bottom rock cave). Home is safe and heals you.
-- Hunger and thirst bars. Fish can leave water only briefly.
-- Wild animals: rabbit, deer, bison (run away); fox, wolf, hawk, pike (only fight back after you attack them); minnow
-- Coins for defeating animals, levelling up, exploring and discovering 10 named places
-- Die 5 times → back to Level 1 as a baby
-- Minimap with fog of war, plus a big map
-- Progress is saved on the device
+**Version 1**
+- Three free starter animals: Parrot (sky), Horse (land), Goldfish (water). Every animal starts as a baby and grows up (Baby → Young → Adult).
+- 7-step tutorial (first time only), ending with "find your home". Home is safe and heals you.
+- Hunger and thirst bars. Water animals can leave the water only briefly.
+- Wild animals never attack first: plant eaters run away, meat eaters fight back only after you attack them.
+- Coins for defeating animals, levelling up, exploring, discovering named places and finding homes.
+- Die 5 times → back to Level 1 as a baby. Minimap with fog of war, plus a big map. Progress is saved on the device.
+
+**Version 2**
+- Five worlds: 🌾 Golden Wind Plains (Lv 1), ❄️ Frostfang Tundra (Lv 3, snowfall), 🌴 Misty Jungle (Lv 5, rain and a river), ⛰️ Thunder Peak (Lv 7, high mountains), 👑 Kingdom of Legends (Lv 10, sunset savanna). Each world has its own animals, named places and homes. A world unlocks for an animal once that animal reaches the level shown.
+- Animal Shop with 37 animals (sky, land, water), including toucan, owl, eagle, deer, zebra, giraffe, elephant, rhino, fox, wolf, jaguar, snow leopard, bear, polar bear, tiger, lion, salmon, piranha, seal, dolphin, crocodile, shark and orca.
+- Meat eaters hunt: defeat an animal, then eat from it. Plant eaters eat grass, berries or water weeds.
+- Sound, made in the browser: wind, rain, birds and underwater ambience; footsteps, wing flaps, splashes, attacks and hits; coin, level-up, discovery and home jingles; animal calls (howls, roars, screeches, trumpets). Mute button in the menu and on the start screen.
 
 ## Coming next
 
-- Version 2: Snow, Rainforest, Mountain and Super worlds, plus the Animal Shop with many more animals
-- Version 3: Online play with friends (attacking each other optional)
+- Version 3: online play with friends (attacking each other is optional)

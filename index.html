@@ -23,6 +23,7 @@
     <div id="lives"></div>
     <div id="topRight">
       <div id="coins">🪙 <b id="coinNum">0</b></div>
+      <div id="worldLabel"></div>
       <canvas id="minimap" width="240" height="240"></canvas>
       <button id="menuBtn" aria-label="menu">⏸</button>
     </div>
@@ -48,21 +49,49 @@
 
   <div id="start" class="screen">
     <div class="panel">
+      <button id="soundBtn" class="iconBtn">🔊</button>
       <button class="langBtn" data-i18n="language"></button>
       <h1 data-i18n="title"></h1>
-      <p class="sub" data-i18n="worldName"></p>
-      <h2 data-i18n="chooseAnimal"></h2>
+      <h2 data-i18n="yourAnimals"></h2>
       <div id="cards"></div>
       <p class="coinsLine">🪙 <b id="startCoins">0</b></p>
-      <p class="note" data-i18n="shopSoon"></p>
+      <button id="shopBtn" class="wide shop" data-i18n="shop"></button>
       <p class="note" data-i18n="tip"></p>
+    </div>
+  </div>
+
+  <div id="shop" class="screen hidden">
+    <div class="panel">
+      <button id="shopBack" class="backBtn" data-i18n="back"></button>
+      <h1 data-i18n="shop"></h1>
+      <p class="coinsLine">🪙 <b id="shopCoins">0</b></p>
+      <div id="shopTabs">
+        <button data-f="all" data-i18n="all"></button>
+        <button data-f="sky" data-i18n="sky"></button>
+        <button data-f="land" data-i18n="land"></button>
+        <button data-f="water" data-i18n="water"></button>
+      </div>
+      <div id="shopCards"></div>
+      <p class="note" data-i18n="shopNote"></p>
+    </div>
+  </div>
+
+  <div id="worlds" class="screen hidden">
+    <div class="panel">
+      <button id="worldsBack" class="backBtn" data-i18n="back"></button>
+      <h1 data-i18n="chooseWorld"></h1>
+      <p class="sub" id="worldsTitle"></p>
+      <div id="worldCards"></div>
+      <p class="note" data-i18n="worldNote"></p>
     </div>
   </div>
 
   <div id="menu" class="screen hidden">
     <div class="panel small">
       <button id="resumeBtn" class="wide" data-i18n="resume"></button>
+      <button id="travelBtn" class="wide" data-i18n="travel"></button>
       <button id="changeBtn" class="wide" data-i18n="changeAnimal"></button>
+      <button id="soundBtn2" class="wide"></button>
       <button class="wide langBtn2" data-i18n="language"></button>
     </div>
   </div>
@@ -81,6 +110,8 @@
       <button id="closeMap" class="wide" data-i18n="close"></button>
     </div>
   </div>
+
+  <div id="loading" class="screen"><div class="loadingText">🐾 Loading…</div></div>
 
   <script type="module" src="/src/main.js"></script>
 </body>

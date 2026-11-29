@@ -1,55 +1,50 @@
-// The Grassland world: terrain, water, trees, plants, rocks and animal homes.
+// Builds one world (biome): terrain, water, trees, plants, rocks, weather and homes.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeNoise, mulberry32 } from './noise.js';
+import { BIOMES } from './biomes.js';
 
 export const WORLD_SIZE = 500;
 export const WORLD_R = 232; // players and animals stay inside this radius
 
-// Lakes and ponds (centre, radius, depth)
-export const WATERS = [
-  { x: 60, z: 40, r: 46, d: 7 },
-  { x: -75, z: -25, r: 18, d: 3.5 },
-  { x: 120, z: -130, r: 20, d: 4 },
-];
+// Live bindings, filled by setBiome()
+export let B = BIOMES.grassland;
+export let WATERS = B.waters;
+export let ZONES = B.zones;
+// Homes by animal type. Positions are found after the terrain exists.
+export const HOMES = { sky: null, land: null, water: null };
+export const SPAWN = { land: { x: 0, z: 4 }, water: { x: 0, z: 0, y: -2 } };
 
-// Named places. Discovering one earns coins.
-export const ZONES = [
-  { id: 'meadow', x: 0, z: 0, r: 30, en: 'Sunny Meadow', zh: '阳光草地' },
-  { id: 'lake', x: 60, z: 40, r: 45, en: 'Blue Mirror Lake', zh: '蓝镜湖' },
-  { id: 'oak', x: -60, z: -80, r: 35, en: 'Old Oak Woods', zh: '老橡树林' },
-  { id: 'pond', x: -75, z: -25, r: 20, en: 'Frog Pond', zh: '青蛙池塘' },
-  { id: 'hills', x: -130, z: 100, r: 45, en: 'Windy Hills', zh: '大风山丘' },
-  { id: 'rabbit', x: 110, z: -60, r: 40, en: 'Rabbit Fields', zh: '兔子原野' },
-  { id: 'bison', x: 140, z: 120, r: 45, en: 'Bison Valley', zh: '野牛谷' },
-  { id: 'wolf', x: -150, z: -150, r: 45, en: 'Wolf Ridge', zh: '狼脊岭' },
-  { id: 'spring', x: 120, z: -130, r: 24, en: 'Hidden Spring', zh: '隐秘泉' },
-  { id: 'flower', x: 10, z: 160, r: 40, en: 'Flower Slope', zh: '花坡' },
-];
-
-// Homes for each starter animal. `y` is filled in after the terrain exists.
-export const HOMES = {
-  parrot: { x: -60, z: -80, r: 3.2 },   // hole in a big hollow tree
-  horse: { x: -21, z: 70, r: 5.5 },     // under a giant oak
-  goldfish: { x: 74, z: 54, r: 5 },     // weed cave at the lake bottom
-};
-
-const N = makeNoise(7);
+let N = makeNoise(B.seed);
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const lerp = (a, b, t) => a + (b - a) * t;
 
+export function setBiome(id) {
+  B = BIOMES[id] || BIOMES.grassland;
+  WATERS = B.waters;
+  ZONES = B.zones;
+  N = makeNoise(B.seed);
+}
+
 export function heightAt(x, z) {
-  let h = N.fbm(x * 0.007, z * 0.007, 5) * 14 + 6;
-  if (h < 1.8) h = 1.8 - (1.8 - h) * 0.2; // no random puddles: lowlands stay just above water
-  h += Math.max(0, N.fbm(x * 0.0035 + 40, z * 0.0035 - 20, 3) - 0.05) * 45; // hills
+  const T = B.terrain;
+  let h = N.fbm(x * T.freq, z * T.freq, 5) * T.amp + T.base;
+  if (h < T.floor) h = T.floor - (T.floor - h) * 0.2; // no random puddles
+  h += Math.max(0, N.fbm(x * T.hillFreq + 40, z * T.hillFreq - 20, 3) - 0.05) * T.hills;
+  if (T.ridge) h += Math.pow(1 - Math.abs(N.fbm(x * 0.006 + 300, z * 0.006, 4)) * 1.6, 3) * T.ridge * 0.5;
 
   // flat, safe starting meadow
   const ds = Math.hypot(x, z);
   h = lerp(3, h, smooth((ds - 12) / 30));
 
-  // lakes and ponds
+  if (B.river) {
+    const R = B.river;
+    const cx = R.off + Math.sin(z * R.freq) * R.amp + N.noise(z * 0.03, 3) * 6;
+    const t = smooth((Math.abs(x - cx) - R.w * 0.25) / R.w);
+    h = lerp(-R.d, h, t);
+  }
   for (const w of WATERS) {
-    let d = Math.hypot(x - w.x, z - w.z) + N.noise(x * 0.06, z * 0.06) * 5;
+    const d = Math.hypot(x - w.x, z - w.z) + N.noise(x * 0.06, z * 0.06) * 5;
     const t = smooth((d - w.r * 0.3) / (w.r * 0.85));
     h = lerp(-w.d, h, t);
   }
@@ -60,23 +55,23 @@ export function heightAt(x, z) {
   return h;
 }
 
-export function isWater(x, z) {
-  return heightAt(x, z) < -0.4;
-}
+export const isWater = (x, z) => heightAt(x, z) < -0.4;
 
+const _c1 = new THREE.Color(), _c2 = new THREE.Color();
 function groundColor(x, z, h, ny, out) {
+  const P = B.palette;
   const n = N.fbm(x * 0.03 + 9, z * 0.03, 3);
-  if (h < -0.2) out.setRGB(0.36, 0.33, 0.24);            // lake bed
-  else if (h < 1.3) out.setRGB(0.74, 0.68, 0.48);         // sand
+  if (h < -0.2) out.setRGB(...P.bed);
+  else if (h < 1.3) out.setRGB(...P.sand);
   else {
-    out.setRGB(0.3 + n * 0.12, 0.5 + n * 0.1, 0.18);      // grass
+    out.setRGB(P.grass[0] + n * 0.12, P.grass[1] + n * 0.1, P.grass[2] + n * 0.05);
     const dry = smooth((N.fbm(x * 0.01, z * 0.01 + 77, 2) - 0.1) * 4);
-    out.lerp(new THREE.Color(0.58, 0.58, 0.28), dry * 0.5); // golden patches
-    if (h < 2.0) out.lerp(new THREE.Color(0.74, 0.68, 0.48), 1 - (h - 1.3) / 0.7);
+    out.lerp(_c1.setRGB(...P.grass2), dry * 0.55);
+    if (h < 2.0) out.lerp(_c1.setRGB(...P.sand), 1 - (h - 1.3) / 0.7);
   }
-  if (ny < 0.8 && h > 1) out.lerp(new THREE.Color(0.45, 0.42, 0.38), smooth((0.8 - ny) * 4)); // steep = rock
-  if (h > 28) out.lerp(new THREE.Color(0.55, 0.55, 0.55), smooth((h - 28) / 10));
-  if (h > 45) out.lerp(new THREE.Color(0.95, 0.96, 0.98), smooth((h - 45) / 8));        // snowy peaks
+  if (ny < 0.8 && h > 1) out.lerp(_c1.setRGB(...P.rock), smooth((0.8 - ny) * 4));
+  if (h > 28 && P.snowLine > 28) out.lerp(_c1.setRGB(...P.rock), smooth((h - 28) / 10) * 0.7);
+  if (h > P.snowLine && ny > 0.6) out.lerp(_c2.setRGB(0.95, 0.96, 0.98), smooth((h - P.snowLine) / 8));
   return out;
 }
 
@@ -89,9 +84,37 @@ export function groundColorAt(x, z, out = new THREE.Color()) {
   return groundColor(x, z, h, ny, out);
 }
 
+// nearest spot to (px,pz) that passes test()
+function findSpot(px, pz, test) {
+  for (let r = 0; r < 150; r += 2) {
+    const steps = Math.max(1, Math.round(r * 0.8));
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r;
+      if (test(x, z, heightAt(x, z))) return { x, z };
+    }
+  }
+  return { x: px, z: pz };
+}
+
 export function buildWorld(scene) {
-  const rnd = mulberry32(42);
-  for (const k in HOMES) HOMES[k].y = heightAt(HOMES[k].x, HOMES[k].z);
+  const rnd = mulberry32(B.seed * 13 + 5);
+  const root = new THREE.Group();
+  scene.add(root);
+
+  // ---------- homes and spawn points (found first so trees avoid them)
+  const sky = findSpot(...B.homes.sky, (x, z, h) => h > 2 && h < 22 && Math.hypot(x, z) > 25);
+  const land = findSpot(...B.homes.land, (x, z, h) => h > 2 && h < 22 && Math.hypot(x, z) > 25 && Math.hypot(x - sky.x, z - sky.z) > 20);
+  const water = findSpot(...B.homes.water, (x, z, h) => h < -2.8);
+  const wspawn = findSpot(0, 0, (x, z, h) => h < -1.6);
+  SPAWN.water = { x: wspawn.x, z: wspawn.z, y: Math.max(heightAt(wspawn.x, wspawn.z) + 0.8, -1.2) };
+  SPAWN.land = { x: 0, z: 4 };
+
+  const dummy = new THREE.Object3D();
+  const trees = [], bushes = [], plants = [];
+  const nearAny = (x, z, list, d) => list.some((p) => Math.hypot(p.x - x, p.z - z) < d);
+  const reserved = [{ x: 0, z: 0, d: 16 }, { ...sky, d: 9 }, { ...land, d: 11 }];
+  const isReserved = (x, z) => reserved.some((p) => Math.hypot(p.x - x, p.z - z) < p.d);
 
   // ---------- terrain
   const SEG = 220;
@@ -110,46 +133,24 @@ export function buildWorld(scene) {
   tg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
   terrain.receiveShadow = true;
-  scene.add(terrain);
+  root.add(terrain);
 
-  // ---------- water (gently moving waves)
+  // ---------- water
   const wg = new THREE.PlaneGeometry(WORLD_SIZE + 40, WORLD_SIZE + 40, 120, 120);
   wg.rotateX(-Math.PI / 2);
-  const water = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({
-    color: 0x2b7a94, transparent: true, opacity: 0.72, roughness: 0.12, metalness: 0.15, side: THREE.DoubleSide,
+  const waterMesh = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({
+    color: B.water, transparent: true, opacity: 0.74, roughness: 0.12, metalness: 0.15, side: THREE.DoubleSide,
   }));
-  water.renderOrder = 1;
-  scene.add(water);
+  waterMesh.renderOrder = 1;
+  root.add(waterMesh);
   const waterBase = Float32Array.from(wg.attributes.position.array);
 
-  const dummy = new THREE.Object3D();
-  const trees = [];   // collision circles
-  const bushes = [];  // food for birds
-  const plants = [];  // food for fish
-
-  const nearAny = (x, z, list, d) => list.some((p) => Math.hypot(p.x - x, p.z - z) < d);
-  const reserved = [{ x: 0, z: 0, d: 16 }, ...Object.values(HOMES).map((h) => ({ x: h.x, z: h.z, d: 9 }))];
-  const isReserved = (x, z) => reserved.some((p) => Math.hypot(p.x - x, p.z - z) < p.d);
-
-  // ---------- trees
-  const treeSpots = [];
-  for (let i = 0; i < 5000 && treeSpots.length < 340; i++) {
-    const x = (rnd() - 0.5) * 410, z = (rnd() - 0.5) * 410;
-    const h = heightAt(x, z);
-    if (h < 1.6 || h > 38 || isReserved(x, z)) continue;
-    const forest = N.fbm(x * 0.012 + 100, z * 0.012, 3);
-    if (forest < 0.05 && rnd() > 0.12) continue;
-    if (nearAny(x, z, treeSpots, 4)) continue;
-    treeSpots.push({ x, z, h, pine: h > 17 || (forest > 0.3 && rnd() < 0.3) });
-  }
-  const broad = treeSpots.filter((t) => !t.pine), pines = treeSpots.filter((t) => t.pine);
-
+  // ---------- shared shapes
   const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 8).translate(0, 0.5, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b4030, roughness: 1 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: B.id === 'snow' ? 0x4a3a30 : 0x5b4030, roughness: 1 });
   let blobGeo = new THREE.IcosahedronGeometry(1, 4);
   blobGeo.deleteAttribute('normal'); blobGeo.deleteAttribute('uv');
   blobGeo = mergeVertices(blobGeo);
-  // make leaf blobs lumpy so they look like real foliage
   {
     const p = blobGeo.attributes.position, v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
@@ -161,55 +162,97 @@ export function buildWorld(scene) {
   }
   const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
   const coneGeo = new THREE.ConeGeometry(1, 1, 9).translate(0, 0.5, 0);
-
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length + 4);
-  const blobs = new THREE.InstancedMesh(blobGeo, leafMat, broad.length * 4 + 20);
-  const cones = new THREE.InstancedMesh(coneGeo, leafMat, pines.length * 3);
-  let ti = 0, bi = 0, ci = 0;
   const leafColor = new THREE.Color();
-  for (const t of treeSpots) {
-    const height = t.pine ? 2.5 + rnd() * 2 : 3 + rnd() * 2.5;
-    const rad = t.pine ? 0.3 : 0.32 + rnd() * 0.15;
-    dummy.position.set(t.x, t.h - 0.3, t.z);
+  const leaf = (l = 0.24) => leafColor.setHSL(B.leafHue[0] + rnd() * B.leafHue[1], 0.45 + rnd() * 0.15, l + rnd() * 0.1);
+
+  // ---------- trees
+  const spots = [];
+  for (let i = 0; i < 9000 && spots.length < B.trees.count; i++) {
+    const x = (rnd() - 0.5) * 410, z = (rnd() - 0.5) * 410;
+    const h = heightAt(x, z);
+    if (h < 1.6 || h > 42 || isReserved(x, z)) continue;
+    const forest = N.fbm(x * 0.012 + 100, z * 0.012, 3);
+    if (forest < 0.05 && rnd() > 0.15) continue;
+    if (nearAny(x, z, spots, B.id === 'rainforest' ? 6 : 4)) continue;
+    spots.push({ x, z, h, kind: B.trees.kind(h, rnd()) });
+  }
+  const max = spots.length + 8;
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, max);
+  const blobs = new THREE.InstancedMesh(blobGeo, leafMat, max * 5 + 40);
+  const cones = new THREE.InstancedMesh(coneGeo, leafMat, max * 3);
+  const snowCaps = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.8 }), max * 3);
+  let ti = 0, bi = 0, ci = 0, si = 0;
+  const addTrunk = (x, y, z, rad, height) => {
+    dummy.position.set(x, y - 0.3, z);
     dummy.rotation.set(0, rnd() * 6, 0);
     dummy.scale.set(rad, height + 0.5, rad);
     dummy.updateMatrix();
     trunks.setMatrixAt(ti++, dummy.matrix);
-    trees.push({ x: t.x, z: t.z, r: rad + 0.35 });
-    if (t.pine) {
-      leafColor.setHSL(0.33 + rnd() * 0.04, 0.45, 0.2 + rnd() * 0.06);
+  };
+  const addBlob = (x, y, z, sx, sy, sz, l) => {
+    leaf(l);
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(rnd(), rnd(), rnd());
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    blobs.setMatrixAt(bi, dummy.matrix);
+    blobs.setColorAt(bi++, leafColor);
+  };
+  for (const t of spots) {
+    if (t.kind === 'pine' || t.kind === 'snowpine') {
+      const height = 2.5 + rnd() * 2;
+      addTrunk(t.x, t.h, t.z, 0.3, height);
+      leafColor.setHSL(0.33 + rnd() * 0.04, 0.45, 0.18 + rnd() * 0.06);
       for (let k = 0; k < 3; k++) {
         const w = (2.6 - k * 0.7) * (0.9 + rnd() * 0.2);
         dummy.position.set(t.x, t.h + height * 0.55 + k * 1.6, t.z);
+        dummy.rotation.set(0, rnd() * 6, 0);
         dummy.scale.set(w, 3.2 - k * 0.4, w);
         dummy.updateMatrix();
         cones.setMatrixAt(ci, dummy.matrix);
         cones.setColorAt(ci++, leafColor);
+        if (t.kind === 'snowpine') {
+          dummy.position.y += 1.2;
+          dummy.scale.set(w * 0.75, 2.1 - k * 0.3, w * 0.75);
+          dummy.updateMatrix();
+          snowCaps.setMatrixAt(si++, dummy.matrix);
+        }
       }
+      trees.push({ x: t.x, z: t.z, r: 0.65 });
+    } else if (t.kind === 'jungle') {
+      const height = 9 + rnd() * 7;
+      addTrunk(t.x, t.h, t.z, 0.45 + rnd() * 0.2, height);
+      addBlob(t.x, t.h + height + 0.5, t.z, 4 + rnd() * 1.5, 1.4, 4 + rnd() * 1.5, 0.16);
+      for (let k = 0; k < 3; k++) {
+        const a = rnd() * 6.28;
+        addBlob(t.x + Math.cos(a) * 3, t.h + height - 0.5 + rnd(), t.z + Math.sin(a) * 3, 2.2, 1.1, 2.2, 0.14);
+      }
+      addBlob(t.x, t.h + height * 0.5, t.z, 1.4, 1.2, 1.4, 0.18); // vines / epiphytes
+      trees.push({ x: t.x, z: t.z, r: 0.9 });
+    } else if (t.kind === 'acacia') {
+      const height = 3.5 + rnd() * 1.5;
+      addTrunk(t.x, t.h, t.z, 0.28, height);
+      addBlob(t.x, t.h + height + 0.6, t.z, 4.2 + rnd(), 0.7, 3.8 + rnd(), 0.22);
+      trees.push({ x: t.x, z: t.z, r: 0.6 });
     } else {
+      const height = 3 + rnd() * 2.5;
+      const rad = 0.32 + rnd() * 0.15;
+      addTrunk(t.x, t.h, t.z, rad, height);
       const n = 3 + Math.floor(rnd() * 2);
       for (let k = 0; k < n; k++) {
-        leafColor.setHSL(0.24 + rnd() * 0.07, 0.45 + rnd() * 0.15, 0.24 + rnd() * 0.1);
         const s = 1.5 + rnd() * 1.1;
         const a = rnd() * 6.28, d = k === 0 ? 0 : 1 + rnd() * 0.6;
-        dummy.position.set(t.x + Math.cos(a) * d, t.h + height + (k === 0 ? 0.8 : rnd() * 0.8), t.z + Math.sin(a) * d);
-        dummy.rotation.set(rnd(), rnd(), rnd());
-        dummy.scale.set(s, s * 0.85, s);
-        dummy.updateMatrix();
-        blobs.setMatrixAt(bi, dummy.matrix);
-        blobs.setColorAt(bi++, leafColor);
+        addBlob(t.x + Math.cos(a) * d, t.h + height + (k === 0 ? 0.8 : rnd() * 0.8), t.z + Math.sin(a) * d, s, s * 0.85, s, 0.24);
       }
+      trees.push({ x: t.x, z: t.z, r: rad + 0.35 });
     }
   }
 
-  // ---------- special home trees
-  const homeMeshes = {};
+  // ---------- sky home: giant hollow tree with a hole in the trunk
   {
-    // Parrot: giant hollow tree with a hole in the trunk
-    const H = HOMES.parrot;
+    const h0 = heightAt(sky.x, sky.z);
     const g = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.4, 9, 12).translate(0, 4.5, 0), trunkMat);
-    g.add(trunk);
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.4, 9, 12).translate(0, 4.5, 0), trunkMat));
     const hole = new THREE.Mesh(new THREE.CircleGeometry(0.55, 20), new THREE.MeshBasicMaterial({ color: 0x140c06 }));
     hole.position.set(0, 5.2, 1.1);
     hole.rotation.x = -0.08;
@@ -217,55 +260,38 @@ export function buildWorld(scene) {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.12, 8, 20), trunkMat);
     rim.position.copy(hole.position);
     g.add(rim);
-    g.position.set(H.x, H.y - 0.3, H.z);
-    scene.add(g);
+    g.position.set(sky.x, h0 - 0.3, sky.z);
     g.traverse((o) => { o.castShadow = true; });
-    trees.push({ x: H.x, z: H.z, r: 1.6 });
+    root.add(g);
+    trees.push({ x: sky.x, z: sky.z, r: 1.6 });
     for (let k = 0; k < 6; k++) {
-      leafColor.setHSL(0.26 + rnd() * 0.05, 0.5, 0.24 + rnd() * 0.08);
       const a = (k / 6) * 6.28, d = k === 0 ? 0 : 2.2;
-      dummy.position.set(H.x + Math.cos(a) * d, H.y + 9.5 + rnd(), H.z + Math.sin(a) * d);
-      dummy.rotation.set(rnd(), rnd(), rnd());
-      dummy.scale.setScalar(2.4 + rnd());
-      dummy.updateMatrix();
-      blobs.setMatrixAt(bi, dummy.matrix);
-      blobs.setColorAt(bi++, leafColor);
+      const s = 2.4 + rnd();
+      addBlob(sky.x + Math.cos(a) * d, h0 + 9.5 + rnd(), sky.z + Math.sin(a) * d, s, s, s, 0.24);
     }
-    H.y = H.y + 5.2; // target is the hole
-    H.z = H.z + 1.6;
-    homeMeshes.parrot = g;
+    HOMES.sky = { x: sky.x, y: h0 + 5.2, z: sky.z + 1.6, r: 3.2, ground: { x: sky.x, z: sky.z + 2.5 } };
   }
+  // ---------- land home: giant tree with soft hay underneath
   {
-    // Horse: a giant spreading oak with a patch of soft hay underneath
-    const H = HOMES.horse;
-    const tx = H.x - 4, tz = H.z;
+    const tx = land.x - 4, tz = land.z;
     const th = heightAt(tx, tz);
-    dummy.position.set(tx, th - 0.3, tz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1.2, 6, 1.2);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(ti++, dummy.matrix);
+    addTrunk(tx, th, tz, 1.2, 5.5);
     trees.push({ x: tx, z: tz, r: 1.6 });
     for (let k = 0; k < 9; k++) {
-      leafColor.setHSL(0.25 + rnd() * 0.05, 0.5, 0.22 + rnd() * 0.08);
       const a = (k / 8) * 6.28, d = k === 0 ? 0 : 4 + rnd() * 1.5;
-      dummy.position.set(tx + Math.cos(a) * d, th + 7 + rnd() * 1.2, tz + Math.sin(a) * d);
-      dummy.rotation.set(rnd(), rnd(), rnd());
-      dummy.scale.set(3 + rnd(), 2.2, 3 + rnd());
-      dummy.updateMatrix();
-      blobs.setMatrixAt(bi, dummy.matrix);
-      blobs.setColorAt(bi++, leafColor);
+      addBlob(tx + Math.cos(a) * d, th + 7 + rnd() * 1.2, tz + Math.sin(a) * d, 3 + rnd(), 2.2, 3 + rnd(), 0.22);
     }
+    const lh = heightAt(land.x, land.z);
     const hay = new THREE.Mesh(new THREE.CircleGeometry(3, 24), new THREE.MeshStandardMaterial({ color: 0xc9a85a, roughness: 1 }));
     hay.rotation.x = -Math.PI / 2;
-    hay.position.set(H.x, H.y + 0.06, H.z);
+    hay.position.set(land.x, lh + 0.08, land.z);
     hay.receiveShadow = true;
-    scene.add(hay);
-    homeMeshes.horse = hay;
+    root.add(hay);
+    HOMES.land = { x: land.x, y: lh, z: land.z, r: 5.5 };
   }
+  // ---------- water home: an arch of rocks on the lake bed
   {
-    // Goldfish: an arch of rocks and thick water weeds on the lake bed
-    const H = HOMES.goldfish;
+    const wh = heightAt(water.x, water.z);
     const g = new THREE.Group();
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x6f6a60, roughness: 1 });
     const rg = new THREE.DodecahedronGeometry(1, 1);
@@ -276,27 +302,26 @@ export function buildWorld(scene) {
       r.rotation.set(x, z, y);
       g.add(r);
     });
-    g.position.set(H.x, H.y, H.z);
-    scene.add(g);
-    H.y = H.y + 1;
-    homeMeshes.goldfish = g;
+    g.position.set(water.x, wh, water.z);
+    root.add(g);
+    HOMES.water = { x: water.x, y: wh + 1, z: water.z, r: 5 };
   }
-  trunks.count = ti; blobs.count = bi; cones.count = ci;
-  [trunks, blobs, cones].forEach((m) => { m.castShadow = true; m.receiveShadow = true; scene.add(m); });
+  trunks.count = ti; blobs.count = bi; cones.count = ci; snowCaps.count = si;
+  [trunks, blobs, cones, snowCaps].forEach((m) => { m.castShadow = true; m.receiveShadow = true; root.add(m); });
 
-  // ---------- berry bushes (bird food)
+  // ---------- berry bushes (plant food for birds)
   const bushSpots = [];
-  for (let i = 0; i < 3000 && bushSpots.length < 150; i++) {
+  for (let i = 0; i < 4000 && bushSpots.length < B.bushes; i++) {
     const x = (rnd() - 0.5) * 400, z = (rnd() - 0.5) * 400;
     const h = heightAt(x, z);
     if (h < 1.6 || h > 30 || nearAny(x, z, trees, 2.5) || Math.hypot(x, z) < 10) continue;
     bushSpots.push({ x, z, h });
   }
-  // a few guaranteed bushes near the start and the parrot home
-  [[8, 6], [-6, 9], [-52, -70], [-66, -72]].forEach(([x, z]) => bushSpots.push({ x, z, h: heightAt(x, z) }));
+  const H = HOMES.sky.ground;
+  [[8, 6], [-6, 9], [H.x + 6, H.z + 4], [H.x - 6, H.z + 6]].forEach(([x, z]) => bushSpots.push({ x, z, h: heightAt(x, z) }));
   const bushMesh = new THREE.InstancedMesh(blobGeo, leafMat, bushSpots.length * 2);
   const berryMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 8, 6),
-    new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.4 }), bushSpots.length * 8);
+    new THREE.MeshStandardMaterial({ color: B.berry, roughness: 0.4 }), bushSpots.length * 8);
   let bmi = 0, bri = 0;
   for (const b of bushSpots) {
     for (let k = 0; k < 2; k++) {
@@ -319,116 +344,145 @@ export function buildWorld(scene) {
     bushes.push({ x: b.x, z: b.z });
   }
   bushMesh.castShadow = true;
-  scene.add(bushMesh, berryMesh);
+  root.add(bushMesh, berryMesh);
 
-  // ---------- water weeds (fish food)
+  // ---------- water weeds (plant food for fish)
   const weedSpots = [];
-  for (const w of WATERS) {
-    const n = Math.round(w.r * 3);
-    for (let i = 0; i < n * 4 && weedSpots.length < 400; i++) {
-      const a = rnd() * 6.28, d = Math.sqrt(rnd()) * w.r * 0.8;
-      const x = w.x + Math.cos(a) * d, z = w.z + Math.sin(a) * d;
-      const h = heightAt(x, z);
-      if (h > -1.2) continue;
-      weedSpots.push({ x, z, h, cluster: false });
-    }
+  for (let i = 0; i < 20000 && weedSpots.length < 420; i++) {
+    const x = (rnd() - 0.5) * 420, z = (rnd() - 0.5) * 420;
+    const h = heightAt(x, z);
+    if (h > -1.2) continue;
+    weedSpots.push({ x, z, h });
   }
-  const GH = HOMES.goldfish;
   for (let i = 0; i < 26; i++) {
     const a = rnd() * 6.28, d = 2 + rnd() * 5;
-    const x = GH.x + Math.cos(a) * d, z = GH.z + Math.sin(a) * d;
+    const x = water.x + Math.cos(a) * d, z = water.z + Math.sin(a) * d;
     weedSpots.push({ x, z, h: heightAt(x, z) });
   }
-  const weedGeo = new THREE.ConeGeometry(0.12, 1, 5).translate(0, 0.5, 0);
-  const weedMesh = new THREE.InstancedMesh(weedGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), weedSpots.length * 4);
+  const weedMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.12, 1, 5).translate(0, 0.5, 0),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), weedSpots.length * 4);
   let wi = 0;
   for (const s of weedSpots) {
     for (let k = 0; k < 4; k++) {
       leafColor.setHSL(0.27 + rnd() * 0.08, 0.6, 0.22 + rnd() * 0.12);
       dummy.position.set(s.x + (rnd() - 0.5) * 0.8, s.h, s.z + (rnd() - 0.5) * 0.8);
       dummy.rotation.set((rnd() - 0.5) * 0.4, rnd() * 6, (rnd() - 0.5) * 0.4);
-      dummy.scale.set(1, Math.min(-s.h - 0.4, 1.2 + rnd() * 2.2), 1);
+      dummy.scale.set(1, Math.max(0.3, Math.min(-s.h - 0.4, 1.2 + rnd() * 2.2)), 1);
       dummy.updateMatrix();
       weedMesh.setMatrixAt(wi, dummy.matrix);
       weedMesh.setColorAt(wi++, leafColor);
     }
     plants.push({ x: s.x, z: s.z, y: s.h });
   }
-  scene.add(weedMesh);
+  root.add(weedMesh);
 
   // ---------- grass tufts, flowers, rocks
   const blade = new THREE.PlaneGeometry(0.06, 0.42, 1, 2).translate(0, 0.21, 0);
   {
-    const p = blade.attributes.position; // taper to a point
+    const p = blade.attributes.position;
     for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.4) p.setX(i, 0);
   }
   const tuft = mergeGeometries([0, 1, 2].map((k) => blade.clone().rotateZ((k - 1) * 0.25).rotateY(k * 1.05)));
   const grassSpots = [];
-  for (let i = 0; i < 80000 && grassSpots.length < 30000; i++) {
+  for (let i = 0; i < B.grass * 3 && grassSpots.length < B.grass; i++) {
     const x = (rnd() - 0.5) * 420, z = (rnd() - 0.5) * 420;
     const h = heightAt(x, z);
-    if (h < 1.5 || h > 26) continue;
+    if (h < 1.5 || h > Math.min(26, B.palette.snowLine)) continue;
     grassSpots.push({ x, z, h });
   }
-  const grass = new THREE.InstancedMesh(tuft, new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), grassSpots.length);
+  const grass = new THREE.InstancedMesh(tuft, new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), Math.max(1, grassSpots.length));
   grassSpots.forEach((g, i) => {
     dummy.position.set(g.x, g.h - 0.05, g.z);
     dummy.rotation.set(0, rnd() * 6.28, 0);
-    dummy.scale.setScalar(0.6 + rnd() * 0.7);
+    dummy.scale.setScalar((0.6 + rnd() * 0.7) * B.grassScale);
     dummy.updateMatrix();
     grass.setMatrixAt(i, dummy.matrix);
-    groundColorAt(g.x, g.z, leafColor).multiplyScalar(0.95 + rnd() * 0.25);
+    groundColorAt(g.x, g.z, leafColor).multiplyScalar(B.id === 'snow' ? 0.75 : 0.95 + rnd() * 0.25);
+    if (B.id === 'snow') leafColor.lerp(_c1.setRGB(0.55, 0.55, 0.4), 0.5); // dry grass poking out of the snow
     grass.setColorAt(i, leafColor);
   });
-  scene.add(grass);
+  grass.count = grassSpots.length;
+  root.add(grass);
 
-  const flowerCols = [0xffd23f, 0xffffff, 0xb57edc, 0xff6f91, 0x5ec8f2];
-  const flowers = new THREE.InstancedMesh(new THREE.SphereGeometry(0.09, 6, 4), new THREE.MeshStandardMaterial({ color: 0xffffff }), 1500);
-  let fi = 0;
-  for (let i = 0; i < 20000 && fi < 1500; i++) {
-    const x = (rnd() - 0.5) * 400, z = (rnd() - 0.5) * 400;
-    const h = heightAt(x, z);
-    if (h < 1.6 || h > 20) continue;
-    const bias = Math.hypot(x - 10, z - 160) < 50 ? 1 : 0.15; // lots on Flower Slope
-    if (rnd() > bias) continue;
-    dummy.position.set(x, h + 0.35, z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    flowers.setMatrixAt(fi, dummy.matrix);
-    flowers.setColorAt(fi++, leafColor.set(flowerCols[Math.floor(rnd() * flowerCols.length)]));
+  if (B.flowers) {
+    const flowerCols = [0xffd23f, 0xffffff, 0xb57edc, 0xff6f91, 0x5ec8f2];
+    const flowers = new THREE.InstancedMesh(new THREE.SphereGeometry(0.09, 6, 4), new THREE.MeshStandardMaterial({ color: 0xffffff }), B.flowers);
+    let fi = 0;
+    for (let i = 0; i < 20000 && fi < B.flowers; i++) {
+      const x = (rnd() - 0.5) * 400, z = (rnd() - 0.5) * 400;
+      const h = heightAt(x, z);
+      if (h < 1.6 || h > 24) continue;
+      dummy.position.set(x, h + 0.35, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      flowers.setMatrixAt(fi, dummy.matrix);
+      flowers.setColorAt(fi++, leafColor.set(flowerCols[Math.floor(rnd() * flowerCols.length)]));
+    }
+    flowers.count = fi;
+    root.add(flowers);
   }
-  flowers.count = fi;
-  scene.add(flowers);
 
-  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), 160);
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), B.rocks);
   let ri = 0;
-  for (let i = 0; i < 2000 && ri < 160; i++) {
+  for (let i = 0; i < 4000 && ri < B.rocks; i++) {
     const x = (rnd() - 0.5) * 430, z = (rnd() - 0.5) * 430;
     const h = heightAt(x, z);
     if (h < 0.5 || isReserved(x, z)) continue;
-    const s = 0.4 + rnd() * rnd() * 2.2;
+    const s = 0.4 + rnd() * rnd() * 2.4;
     dummy.position.set(x, h + s * 0.2, z);
     dummy.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
     dummy.scale.set(s, s * 0.7, s * 1.1);
     dummy.updateMatrix();
     rocks.setMatrixAt(ri, dummy.matrix);
-    rocks.setColorAt(ri++, leafColor.setHSL(0.08, 0.06, 0.38 + rnd() * 0.15));
+    groundColorAt(x, z, leafColor).lerp(_c1.setRGB(...B.palette.rock), 0.75);
+    rocks.setColorAt(ri++, leafColor);
     if (s > 0.9) trees.push({ x, z, r: s * 0.9 });
   }
   rocks.count = ri;
   rocks.castShadow = true;
   rocks.receiveShadow = true;
-  scene.add(rocks);
+  root.add(rocks);
 
-  function update(time) {
+  // ---------- weather (snow flakes or rain drops around the camera)
+  let weather = null;
+  if (B.weather) {
+    const n = B.weather === 'snow' ? 3500 : 4500;
+    const g = new THREE.BufferGeometry();
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) arr.set([(rnd() - 0.5) * 80, rnd() * 40, (rnd() - 0.5) * 80], i * 3);
+    g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    const m = new THREE.PointsMaterial({
+      color: B.weather === 'snow' ? 0xffffff : 0xaac4d0, size: B.weather === 'snow' ? 0.18 : 0.08,
+      transparent: true, opacity: B.weather === 'snow' ? 0.9 : 0.6, depthWrite: false,
+    });
+    weather = new THREE.Points(g, m);
+    weather.frustumCulled = false;
+    root.add(weather);
+  }
+
+  function update(time, dt, cam) {
     const p = wg.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = waterBase[i * 3], z = waterBase[i * 3 + 2];
       p.setY(i, Math.sin(x * 0.15 + time * 1.3) * 0.06 + Math.cos(z * 0.18 + time * 1.1) * 0.06);
     }
     p.needsUpdate = true;
+    if (weather) {
+      const a = weather.geometry.attributes.position;
+      const fall = B.weather === 'snow' ? 2.2 : 22;
+      for (let i = 0; i < a.count; i++) {
+        let y = a.getY(i) - fall * dt;
+        let x = a.getX(i);
+        if (B.weather === 'snow') x += Math.sin(time + i) * 0.4 * dt;
+        if (y < 0) y += 40;
+        a.setXY(i, x, y);
+      }
+      a.needsUpdate = true;
+      weather.position.set(Math.round(cam.x / 80) * 80 - 0, cam.y - 15, Math.round(cam.z / 80) * 80);
+      weather.position.set(cam.x, cam.y - 15, cam.z);
+    }
   }
 
-  return { trees, bushes, plants, homeMeshes, update };
+  return { root, trees, bushes, plants, update };
 }
