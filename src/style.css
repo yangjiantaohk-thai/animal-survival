@@ -41,7 +41,7 @@ button { font: inherit; color: inherit; border: none; cursor: pointer; touch-act
 }
 #coins { background: rgba(15,25,18,.5); padding: 4px 12px; border-radius: 20px; font-size: 16px; }
 #minimap { width: 120px; height: 120px; border-radius: 50%; border: 3px solid rgba(255,255,255,.7); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
-#menuBtn { width: 40px; height: 40px; border-radius: 50%; background: rgba(15,25,18,.55); font-size: 18px; }
+#menuBtn, #viewBtn { width: 40px; height: 40px; border-radius: 50%; background: rgba(15,25,18,.55); font-size: 18px; }
 
 #compass {
   position: absolute; left: 50%; transform: translateX(-50%); top: calc(36px + env(safe-area-inset-top));
@@ -222,3 +222,7 @@ button.wide.gray { background: #8a8270; }
   #talkBtn { left: auto; right: calc(262px + env(safe-area-inset-right)); bottom: calc(78px + env(safe-area-inset-bottom)); padding: 10px 14px; font-size: 14px; }
   #emotes { right: calc(262px + env(safe-area-inset-right)); bottom: calc(78px + env(safe-area-inset-bottom)); }
 }
+
+#viewBtn { font-size: 20px; }
+html, body, #hud, canvas { touch-action: none; }
+#buttons button, #joyZone { touch-action: none; }

@@ -21,6 +21,8 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 | ▲ ▼ | Space / Shift | Fly or swim up and down |
 | Eat / Drink | E | Shows up when there is food or water nearby |
 | Red button | J | Attack (Peck / Kick / Bite; Dive while flying, Charge while sprinting) |
+| Pinch on the game view | Mouse wheel | Camera closer / further |
+| ⟲ button (top right) | | Back to the normal view (also undoes page zoom) |
 | Minimap | M | Big map |
 
 ## What's in the game
@@ -83,6 +85,11 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 **Update 3.7 (feedback: "animals walk through rocks and fences", "not enough grass")**
 - Collisions: every rock bigger than a pebble, the paddock fence (with a gate on the yard side), building walls and trees now block movement for you and for wild animals; you can no longer walk through animals either. Colliders are kept in a grid so the checks stay fast.
 - Meadow grass: within ~46 m of you (34 m on phones) the ground is covered with a short, even carpet of fine grass blades (15–35 cm) that sway in the wind, plus a fine grass texture on the ground itself; the farm paddock has short grazed grass. It is built in 16 m chunks a little at a time so the game doesn't stutter.
+
+**Update 3.8 (feedback: "no zoom, and after zooming in I couldn't get back")**
+- The phone browser can no longer zoom the whole page (pinch and double-tap are blocked; iPhone ignores the usual setting).
+- Pinch with two fingers on the game view (or use the mouse wheel) to move the camera closer or further away.
+- ⟲ button under the pause button: camera back to normal, and it also resets any page zoom.
 
 ## Coming next
 

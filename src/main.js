@@ -130,7 +130,7 @@ const P = {
   flying: false, dashT: 0, atkCd: 0, dive: null, eatT: 0, lungeT: 0, invuln: 0,
   scale: 0.55, alive: true, speedNow: 0, inWater: false, warnT: 0, stepD: 0, flapT: 0,
 };
-let camYaw = 0, camPitch = 0.28;
+let camYaw = 0, camPitch = 0.28, camZoom = 1; // camZoom: 0.45 (close) .. 2.4 (far)
 const npcs = [];
 let lastTarget = null;
 let time = 0;
@@ -979,7 +979,7 @@ function updateCamera(dt) {
   } else {
     const s = P.s;
     camTarget.set(P.x, P.y + (s.eye + 0.4) * P.scale, P.z);
-    const dist = 2.8 + (2.6 + s.radius * 3.5) * P.scale + (P.flying ? 3 : 0);
+    const dist = (2.8 + (2.6 + s.radius * 3.5) * P.scale + (P.flying ? 3 : 0)) * camZoom;
     const cp = Math.cos(camPitch);
     const cx = P.x - Math.sin(camYaw) * cp * dist;
     const cz = P.z - Math.cos(camYaw) * cp * dist;
@@ -1879,17 +1879,28 @@ bindHold('btnDown', () => (input.down = true), () => (input.down = false));
 {
   const looks = new Map();
   canvas.addEventListener('pointerdown', (e) => { looks.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId); });
+  let pinch = 0;
+  const pinchDist = () => { const [a, b] = [...looks.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   canvas.addEventListener('pointermove', (e) => {
     const p = looks.get(e.pointerId);
     if (!p || mode !== 'play') return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
+    // two fingers on the game view: pinch to zoom the camera
+    if (looks.size >= 2) {
+      const d = pinchDist();
+      if (pinch) camZoom = clamp(camZoom * (pinch / d), 0.45, 2.4);
+      pinch = d;
+      return;
+    }
+    pinch = 0;
     camYaw -= dx * 0.006;
     camPitch = clamp(camPitch + dy * 0.004, -0.15, 1.2);
     tut.looked += Math.abs(dx) + Math.abs(dy);
   });
-  const end = (e) => looks.delete(e.pointerId);
+  const end = (e) => { looks.delete(e.pointerId); pinch = 0; };
   canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('wheel', (e) => { if (mode === 'play') camZoom = clamp(camZoom * (1 + Math.sign(e.deltaY) * 0.1), 0.45, 2.4); }, { passive: true });
   canvas.addEventListener('pointercancel', end);
 }
 
@@ -1968,7 +1979,28 @@ setupFeedback(() => ({
 $('soundBtn2').addEventListener('click', toggleSound);
 document.querySelectorAll('#shopTabs button').forEach((b) => b.addEventListener('click', () => { shopFilter = b.dataset.f; renderShop(); }));
 document.querySelectorAll('.langBtn, .langBtn2').forEach((b) => b.addEventListener('click', () => { toggleLang(); refreshLang(); }));
-document.addEventListener('gesturestart', (e) => e.preventDefault());
+// stop the phone browser from zooming the whole page (iPhone ignores user-scalable=no)
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+{
+  let lastTouch = 0; // double-tap zoom
+  document.addEventListener('touchend', (e) => {
+    const now = Date.now();
+    if (now - lastTouch < 320 && !e.target.closest('input, textarea')) e.preventDefault();
+    lastTouch = now;
+  }, { passive: false });
+}
+// reset view: camera back to normal and undo any page zoom
+function resetView() {
+  camZoom = 1; camPitch = 0.28;
+  if (P.sp) camYaw = P.yaw;
+  const vp = document.querySelector('meta[name=viewport]');
+  const c = vp.content;
+  vp.content = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+  setTimeout(() => { vp.content = c; }, 300);
+  window.scrollTo(0, 0);
+}
+$('viewBtn').addEventListener('click', resetView);
 
 // ================= main loop =================
 await Promise.all([loadModels(), loadHuman()]);
