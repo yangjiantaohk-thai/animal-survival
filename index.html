@@ -24,6 +24,7 @@
     <div id="topRight">
       <div id="coins">🪙 <b id="coinNum">0</b></div>
       <div id="worldLabel"></div>
+      <button id="netBadge" class="hidden"></button>
       <canvas id="minimap" width="240" height="240"></canvas>
       <button id="menuBtn" aria-label="menu">⏸</button>
     </div>
@@ -43,6 +44,11 @@
       </div>
       <button id="btnAttack" class="big"></button>
     </div>
+    <button id="emoteBtn" class="hidden">💬</button>
+    <div id="emotes" class="hidden">
+      <button data-k="e0" data-i18n="e0"></button><button data-k="e1" data-i18n="e1"></button><button data-k="e2" data-i18n="e2"></button>
+      <button data-k="e3" data-i18n="e3"></button><button data-k="e4" data-i18n="e4"></button><button data-k="e5" data-i18n="e5"></button>
+    </div>
     <div id="vignette"></div>
   </div>
   <div id="floaters"></div>
@@ -55,6 +61,7 @@
       <h2 data-i18n="yourAnimals"></h2>
       <div id="cards"></div>
       <p class="coinsLine">🪙 <b id="startCoins">0</b></p>
+      <button id="friendsBtn" class="wide friends" data-i18n="friends"></button>
       <button id="shopBtn" class="wide shop" data-i18n="shop"></button>
       <button id="fbBtn" class="wide fb" data-i18n="feedback"></button>
       <p class="note" data-i18n="tip"></p>
@@ -87,6 +94,33 @@
     </div>
   </div>
 
+  <div id="friends" class="screen hidden">
+    <div class="panel">
+      <button id="friendsBack" class="backBtn" data-i18n="back"></button>
+      <h1 data-i18n="friendsTitle"></h1>
+      <p class="sub" data-i18n="friendsSub"></p>
+      <div class="field"><label data-i18n="nickname"></label><input id="nickInput" maxlength="12" autocomplete="off" /></div>
+      <p class="note" data-i18n="nickTip"></p>
+      <div id="roomNone">
+        <button id="createRoomBtn" class="wide" data-i18n="createRoom"></button>
+        <p class="or" data-i18n="orJoin"></p>
+        <div class="joinRow"><input id="codeInput" placeholder="TIGER-1234" maxlength="12" autocomplete="off" /><button id="joinRoomBtn" data-i18n="join"></button></div>
+      </div>
+      <div id="roomIn" class="hidden">
+        <p class="note" data-i18n="roomCode"></p>
+        <div id="roomCodeBig"></div>
+        <button id="inviteBtn" class="wide shop" data-i18n="invite"></button>
+        <label class="toggle"><input type="checkbox" id="pvpToggle" /> <span data-i18n="pvp"></span></label>
+        <p class="note" id="pvpNote"></p>
+        <p class="sub" id="roomWorld"></p>
+        <div id="roomPlayers"></div>
+        <button id="roomPlayBtn" class="wide"></button>
+        <button id="leaveRoomBtn" class="wide gray" data-i18n="leaveRoom"></button>
+      </div>
+      <p id="netStatus" class="note"></p>
+    </div>
+  </div>
+
   <div id="feedbackScreen" class="screen hidden">
     <div class="panel">
       <button id="fbBack" class="backBtn" data-i18n="back"></button>
@@ -105,6 +139,7 @@
   <div id="menu" class="screen hidden">
     <div class="panel small">
       <button id="resumeBtn" class="wide" data-i18n="resume"></button>
+      <button id="friendsBtn2" class="wide friends" data-i18n="friends"></button>
       <button id="travelBtn" class="wide" data-i18n="travel"></button>
       <button id="changeBtn" class="wide" data-i18n="changeAnimal"></button>
       <button id="soundBtn2" class="wide"></button>

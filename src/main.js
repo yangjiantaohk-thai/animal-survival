@@ -4,6 +4,7 @@ import { BIOMES, BIOME_ORDER } from './biomes.js';
 import { SPECIES, SHOP_ORDER, buildModel, animate, flash } from './models.js';
 import { t, toggleLang, applyI18n, nameOf } from './i18n.js';
 import { setupFeedback, renderFeedback } from './feedback.js';
+import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, makeRoomCode, cleanCode } from './net.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -397,6 +398,7 @@ function startGame(sp) {
   P.scale = scaleOf(a.level);
   const p0 = spawnPointFor(sp);
   Object.assign(P, { x: p0.x, y: p0.y, z: p0.z, vy: 0, yaw: 0, flying: false, dive: null, eatT: 0, dashT: 0, alive: true });
+  if (room && P.s.type !== 'water') { P.x += rand(-5, 5); P.z += rand(-3, 3); P.y = heightAt(P.x, P.z); } // friends don't spawn inside each other
   P.maxHp = Math.round(P.s.hp * levelMult());
   P.hp = P.maxHp; P.hunger = 85; P.thirst = 85; P.stamina = 100;
   camYaw = P.yaw;
@@ -408,6 +410,7 @@ function startGame(sp) {
   }
   save.lastBiome = B.id;
   save.lastAnimal = sp;
+  if (room?.host && net.status === 'on') setRoom({ world: B.id, pvp: !!net.room?.pvp });
   persist();
   mode = 'play';
   showScreen(null);
@@ -464,6 +467,7 @@ function die() {
   P.alive = false;
   P.flying = false; P.dive = null;
   sfx('die');
+  if (P.lastHitBy && time - P.lastHitAt < 3) sendEvent({ t: 'ko', to: P.lastHitBy });
   const a = animalSave(P.sp);
   a.lives--;
   let over = false;
@@ -570,11 +574,11 @@ function attack() {
     const score = d - facing;
     if (score < bs) { bs = score; best = n; }
   }
-  if (best) {
-    const sprinting = s.type === 'land' && input.sprint && P.speedNow > s.speed * 1.2;
-    const mult = sprinting ? 1.8 : P.dashT > 0 ? 1.6 : 1;
-    hitNpc(best, atk * mult * rand(0.9, 1.1));
-  }
+  const sprinting = s.type === 'land' && input.sprint && P.speedNow > s.speed * 1.2;
+  const mult = (sprinting ? 1.8 : P.dashT > 0 ? 1.6 : 1) * rand(0.9, 1.1);
+  const pt = peerTarget(1.3 + s.radius * P.scale);
+  if (pt && (!best || pt.score < bs)) { hitPeer(pt.p, atk * mult); return; }
+  if (best) hitNpc(best, atk * mult);
 }
 
 function updatePlayer(dt) {
@@ -866,6 +870,14 @@ function drawMap(ctx, size, cx, cz, span, labels) {
       ctx.fillText(nameOf(zn), x, y + 18);
     }
   }
+  for (const p of peers.values()) {
+    if (p.away || !p.m) continue;
+    const px = (p.x - ox) * k, pz = (p.z - oz) * k;
+    if (px < 0 || pz < 0 || px > size || pz > size) continue;
+    ctx.fillStyle = '#3d8bff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px, pz, size / 34, 0, 7); ctx.fill(); ctx.stroke();
+    if (labels) { ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.fillText(p.name, px, pz - 16); }
+  }
   ctx.save();
   ctx.translate((P.x - ox) * k, (P.z - oz) * k);
   ctx.rotate(Math.PI - P.yaw);
@@ -916,6 +928,7 @@ function updateHud(force) {
   setBar('stamBar', P.stamina);
   $('lives').textContent = '❤️'.repeat(a.lives) + '🖤'.repeat(5 - a.lives);
   $('coinNum').textContent = save.coins;
+  updateNetBadge();
 
   const act = $('btnAct');
   const e = canEat(), d = canDrink();
@@ -951,6 +964,269 @@ function setupButtons() {
   const s = P.s;
   $('btnSpecial').textContent = s.type === 'sky' ? (P.flying ? t('landBtn') : t('fly')) : s.type === 'land' ? t('sprint') : t('dash');
   updateHud(true);
+}
+
+
+// ================= online play with friends =================
+let room = null; // { code, host, pvp }
+try { room = JSON.parse(sessionStorage.getItem('as_room')); } catch { room = null; }
+const saveRoom = () => (room ? sessionStorage.setItem('as_room', JSON.stringify(room)) : sessionStorage.removeItem('as_room'));
+const peers = net.peers;
+const EMOTES = ['e0', 'e1', 'e2', 'e3', 'e4', 'e5'];
+
+function textSprite(text, bg = 'rgba(15,25,18,.6)', color = '#fff', w = 2.4) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const x = c.getContext('2d');
+  x.font = 'bold 56px -apple-system, "PingFang SC", sans-serif';
+  const tw = Math.min(500, x.measureText(text).width + 50);
+  x.fillStyle = bg;
+  x.beginPath(); x.roundRect((512 - tw) / 2, 14, tw, 100, 40); x.fill();
+  x.fillStyle = color; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, 256, 66);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, depthTest: false, transparent: true }));
+  sp.scale.set(w, w / 4, 1);
+  sp.renderOrder = 5;
+  return sp;
+}
+
+function peerHeight(p) {
+  const s = SPECIES[p.sp];
+  return ((s?.eye ?? 1) + 0.9) * (p.s || 1);
+}
+
+function removePeer(p, announce) {
+  if (p.m) scene.remove(p.m.root);
+  if (p.tag) scene.remove(p.tag);
+  if (p.bubble) scene.remove(p.bubble);
+  peers.delete(p.id);
+  if (announce) toast(t('left', { name: p.name }));
+}
+
+function onPeerState(m) {
+  if (m.w !== B.id) { // friend is in another world
+    const old = peers.get(m.id);
+    if (old?.m) { scene.remove(old.m.root); scene.remove(old.tag); old.m = null; }
+    peers.set(m.id, { ...(old || { id: m.id }), name: m.n, sp: m.sp, w: m.w, last: time, away: true });
+    if (!old) toast(t('joinedOther', { name: m.n, world: nameOf(BIOMES[m.w] || B) }));
+    return;
+  }
+  let p = peers.get(m.id);
+  if (!p || p.away || p.sp !== m.sp || !p.m) {
+    const announce = !p;
+    if (p) removePeer(p, false);
+    p = { id: m.id, sp: m.sp, x: m.x, y: m.y, z: m.z, yaw: m.r };
+    if (SPECIES[m.sp]) {
+      p.m = buildModel(m.sp);
+      scene.add(p.m.root);
+    }
+    p.tag = textSprite(m.n, 'rgba(30,90,200,.75)');
+    scene.add(p.tag);
+    peers.set(m.id, p);
+    if (announce) toast(t('joined', { name: m.n }), 'discover');
+  }
+  Object.assign(p, {
+    name: m.n, w: m.w, tx: m.x, ty: m.y, tz: m.z, tyaw: m.r, v: m.v, f: m.f, d: m.d, e: m.e, l: m.l,
+    s: m.s, hp: m.hp, mx: m.mx, a: m.a, sw: m.sw, last: time, away: false,
+  });
+}
+
+function showBubble(holder, key) {
+  if (holder.bubble) scene.remove(holder.bubble);
+  holder.bubble = textSprite(t(key), 'rgba(255,255,255,.92)', '#222', 2.8);
+  holder.bubbleT = 4;
+  scene.add(holder.bubble);
+}
+
+function onPeerEvent(m) {
+  const p = peers.get(m.id);
+  const name = p?.name || '?';
+  if (m.t === 'leave') { if (p) removePeer(p, true); return; }
+  if (m.t === 'emote' && p && EMOTES.includes(m.k)) { showBubble(p, m.k); sfx('click'); return; }
+  if (m.t === 'hit' && m.to === net.id && net.room?.pvp && P.alive && mode === 'play') {
+    P.lastHitBy = m.id; P.lastHitAt = time;
+    damagePlayer(Math.min(60, Number(m.dmg) || 0));
+    if ((P.hitMsgT || 0) < time) { toast(t('hitBy', { name })); P.hitMsgT = time + 4; }
+    return;
+  }
+  if (m.t === 'ko' && m.to === net.id) {
+    save.coins += 15;
+    toast(t('youWon', { name }), 'coin');
+    persist();
+  }
+}
+
+function onRoom(r) {
+  renderFriends();
+  if (P.sp && r.world && r.world !== B.id && !room?.host) toast(t('roomMoved', { world: nameOf(BIOMES[r.world] || B) }));
+}
+
+net.handlers.state = onPeerState;
+net.handlers.event = onPeerEvent;
+net.handlers.room = onRoom;
+net.handlers.status = () => { renderFriends(); updateNetBadge(); };
+
+let sendT = 0;
+function netTick(dt) {
+  if (!room || net.status !== 'on') return;
+  sendT -= dt;
+  if (sendT > 0) return;
+  const playing = P.sp && (mode === 'play' || mode === 'dead');
+  sendT = playing ? 0.1 : 1;
+  if (!P.sp) return;
+  sendState({
+    n: save.nick || 'Player', sp: P.sp, w: B.id,
+    x: +P.x.toFixed(2), y: +P.y.toFixed(2), z: +P.z.toFixed(2), r: +P.yaw.toFixed(2),
+    v: +P.speedNow.toFixed(1), f: P.flying ? 1 : 0, d: P.dive ? 1 : 0, e: P.eatT > 0 ? 1 : 0, l: P.lungeT > 0 ? 1 : 0,
+    s: +P.scale.toFixed(2), hp: Math.round(P.hp), mx: P.maxHp, a: P.alive ? 1 : 0, sw: P.s.type !== 'water' || P.inWater ? 1 : 0,
+  });
+}
+
+function updatePeers(dt) {
+  for (const p of [...peers.values()]) {
+    if (time - p.last > 8) { removePeer(p, true); continue; }
+    if (p.away || !p.m) continue;
+    const k = 1 - Math.exp(-10 * dt);
+    p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k; p.z += (p.tz - p.z) * k;
+    p.yaw = lerpAngle(p.yaw, p.tyaw, k);
+    const r = p.m.root;
+    r.position.set(p.x, p.y, p.z);
+    r.rotation.y = p.yaw;
+    r.scale.setScalar(p.s || 1);
+    r.rotation.z = p.a ? 0 : Math.PI / 2;
+    r.rotation.x = p.d ? 0.7 : 0;
+    animate(p.m, { dt, v: p.v || 0, flying: !!(p.f || p.d), diving: !!p.d, swimming: !!p.sw, eating: !!p.e, lunge: p.l ? 1 : 0, t: time });
+    const h = peerHeight(p);
+    p.tag.position.set(p.x, p.y + h + 0.35, p.z);
+    if (p.bubble) {
+      p.bubble.position.set(p.x, p.y + h + 1.1, p.z);
+      p.bubbleT -= dt;
+      if (p.bubbleT <= 0) { scene.remove(p.bubble); p.bubble = null; }
+    }
+    if (p.flashT > 0) { p.flashT -= dt; if (p.flashT <= 0) flash(p.m, false); }
+  }
+  if (P.bubble) {
+    P.bubble.position.set(P.x, P.y + ((P.s?.eye ?? 1) + 0.9) * P.scale + 1.1, P.z);
+    P.bubbleT -= dt;
+    if (P.bubbleT <= 0) { scene.remove(P.bubble); P.bubble = null; }
+  }
+}
+
+// pvp: find a friend in front of us to attack
+function peerTarget(reachBase) {
+  if (!net.room?.pvp) return null;
+  const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+  let best = null, bs = 1e9;
+  for (const p of peers.values()) {
+    if (p.away || !p.m || !p.a) continue;
+    const dx = p.x - P.x, dz = p.z - P.z, d = Math.hypot(dx, dz);
+    const r = SPECIES[p.sp]?.radius ?? 0.5;
+    if (d > reachBase + r * (p.s || 1) || Math.abs(p.y - P.y) > 2.5) continue;
+    const facing = d < 0.8 ? 1 : (dx * fx + dz * fz) / d;
+    if (facing < 0.2) continue;
+    const score = d - facing;
+    if (score < bs) { bs = score; best = p; }
+  }
+  return best ? { p: best, score: bs } : null;
+}
+function hitPeer(p, dmg) {
+  dmg = Math.round(dmg);
+  sendEvent({ t: 'hit', to: p.id, dmg });
+  sfx('hit');
+  flash(p.m, true);
+  p.flashT = 0.15;
+  floatText(`-${dmg}`, new THREE.Vector3(p.x, p.y + peerHeight(p), p.z), '#7fd3ff');
+}
+
+// ---------- friends screen
+function inviteLink() {
+  return `${location.origin}${location.pathname}?room=${encodeURIComponent(room.code)}`;
+}
+function renderFriends() {
+  if (!$('friends')) return;
+  $('nickInput').value = save.nick || '';
+  const inRoom = !!room;
+  $('roomNone').classList.toggle('hidden', inRoom);
+  $('roomIn').classList.toggle('hidden', !inRoom);
+  const st = net.status;
+  $('netStatus').textContent = !inRoom ? '' : st === 'on' ? t('netOn') : st === 'failed' ? t('netFailed') : t('netConnecting');
+  if (!inRoom) return;
+  $('roomCodeBig').textContent = room.code;
+  $('pvpToggle').checked = !!net.room?.pvp;
+  $('pvpToggle').disabled = !room.host;
+  $('pvpNote').textContent = room.host ? '' : t('pvpHostOnly');
+  const w = net.room?.world ? BIOMES[net.room.world] : null;
+  $('roomWorld').textContent = w ? `${t('roomWorld')}: ${w.emoji} ${nameOf(w)}` : t('roomNoWorld');
+  const list = [`⭐ ${save.nick || 'Player'} (${t('you')})`];
+  for (const p of peers.values()) list.push(`${p.away ? '🗺️' : '🐾'} ${p.name}${SPECIES[p.sp] ? ` · ${SPECIES[p.sp].emoji}` : ''}${p.away && BIOMES[p.w] ? ` · ${nameOf(BIOMES[p.w])}` : ''}`);
+  $('roomPlayers').innerHTML = list.map((s) => `<div>${s.replace(/</g, '&lt;')}</div>`).join('');
+  $('roomPlayBtn').textContent = P.sp ? (room.host || !net.room?.world || net.room.world === B.id ? t('backToGame') : t('follow')) : t('chooseAnimalGo');
+}
+function openFriends() {
+  mode = 'friends';
+  showScreen('friends');
+  renderFriends();
+}
+function needNick() {
+  const n = $('nickInput').value.trim().slice(0, 12);
+  if (!n) { toast(t('needNick')); $('nickInput').focus(); return null; }
+  save.nick = n;
+  persist();
+  return n;
+}
+function createRoom() {
+  if (!needNick()) return;
+  room = { code: makeRoomCode(), host: true, pvp: false };
+  saveRoom();
+  joinRoom(room.code, (ok) => { if (ok) setRoom({ world: P.sp ? B.id : null, pvp: false }); renderFriends(); });
+  renderFriends();
+}
+function joinByCode() {
+  if (!needNick()) return;
+  const code = cleanCode($('codeInput').value);
+  if (!/^[A-Z]+-\d{4}$/.test(code)) { toast(t('codeBad')); return; }
+  room = { code, host: false };
+  saveRoom();
+  joinRoom(code, () => renderFriends());
+  renderFriends();
+}
+function leaveFriends() {
+  leaveRoom();
+  for (const p of [...peers.values()]) removePeer(p, false);
+  room = null;
+  saveRoom();
+  renderFriends();
+  updateNetBadge();
+}
+async function invite() {
+  const text = `${t('inviteText', { code: room.code })}\n${inviteLink()}`;
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(text); toast(t('copied')); } catch { prompt('', text); }
+}
+function roomPlay() {
+  if (P.sp) {
+    const w = net.room?.world;
+    if (!room.host && w && w !== B.id) { travel(P.sp, w); return; }
+    mode = 'play'; showScreen(null); return;
+  }
+  goTitle(); // pick an animal; joiners then go straight to the room's world
+}
+function updateNetBadge() {
+  const b = $('netBadge');
+  if (!b) return;
+  b.classList.toggle('hidden', !room);
+  $('emoteBtn').classList.toggle('hidden', !room);
+  if (!room) return;
+  const here = [...peers.values()].filter((p) => !p.away).length;
+  b.textContent = `${net.status === 'on' ? '🟢' : net.status === 'failed' ? '🔴' : '🟡'} ${room.code} · 👫 ${here + 1}`;
+}
+function sendEmote(k) {
+  showBubble(P, k);
+  P.bubbleT = 4;
+  sendEvent({ t: 'emote', k });
+  $('emotes').classList.add('hidden');
 }
 
 // ================= tutorial =================
@@ -1012,7 +1288,7 @@ function updateTutorial(dt) {
 }
 
 // ================= screens: start, shop, worlds =================
-const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen'];
+const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen', 'friends'];
 function showScreen(id) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
   $('soundBtn2').textContent = `${isMuted() ? '🔇' : '🔊'} ${t('sound')}`;
@@ -1033,7 +1309,11 @@ function renderStart() {
   box.innerHTML = '';
   for (const sp of SHOP_ORDER.filter((k) => save.owned.includes(k))) {
     const b = animalCard(sp);
-    b.addEventListener('click', () => { sfx('click'); openWorlds(sp); });
+    b.addEventListener('click', () => {
+      sfx('click');
+      if (room && !room.host && net.room?.world) { travel(sp, net.room.world); return; }
+      openWorlds(sp);
+    });
     box.appendChild(b);
   }
   $('startCoins').textContent = save.coins;
@@ -1116,6 +1396,7 @@ function goTitle() {
 
 function refreshLang() {
   applyI18n();
+  renderFriends();
   renderStart();
   if (mode === 'shop') renderShop();
   if (mode === 'worlds') openWorlds(worldsFor);
@@ -1224,6 +1505,18 @@ $('changeBtn').addEventListener('click', goTitle);
 $('respawnBtn').addEventListener('click', respawn);
 $('minimap').addEventListener('click', openMap);
 $('closeMap').addEventListener('click', () => { mode = 'play'; showScreen(null); });
+$('friendsBtn').addEventListener('click', () => { sfx('click'); openFriends(); });
+$('friendsBtn2').addEventListener('click', openFriends);
+$('friendsBack').addEventListener('click', () => { if (P.sp) { mode = 'menu'; showScreen('menu'); } else goTitle(); });
+$('createRoomBtn').addEventListener('click', createRoom);
+$('joinRoomBtn').addEventListener('click', joinByCode);
+$('leaveRoomBtn').addEventListener('click', leaveFriends);
+$('inviteBtn').addEventListener('click', invite);
+$('roomPlayBtn').addEventListener('click', roomPlay);
+$('pvpToggle').addEventListener('change', (e) => { if (room?.host) { room.pvp = e.target.checked; saveRoom(); setRoom({ world: net.room?.world ?? (P.sp ? B.id : null), pvp: room.pvp }); } });
+$('netBadge').addEventListener('click', openFriends);
+$('emoteBtn').addEventListener('click', () => $('emotes').classList.toggle('hidden'));
+document.querySelectorAll('#emotes button').forEach((b) => b.addEventListener('click', () => sendEmote(b.dataset.k)));
 $('shopBtn').addEventListener('click', () => { sfx('click'); openShop(); });
 $('shopBack').addEventListener('click', goTitle);
 $('worldsBack').addEventListener('click', () => { if (P.sp) { mode = 'menu'; showScreen('menu'); } else goTitle(); });
@@ -1245,6 +1538,15 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 // ================= main loop =================
 populate();
 applyI18n();
+if (room?.code) joinRoom(room.code, (ok) => { if (ok && room.host && P.sp) setRoom({ world: B.id, pvp: !!room.pvp }); });
+{
+  const inv = new URLSearchParams(location.search).get('room');
+  if (inv) {
+    history.replaceState(null, '', location.pathname);
+    setTimeout(() => { if (!room) { openFriends(); $('codeInput').value = cleanCode(inv); } }, 0);
+  }
+}
+updateNetBadge();
 if (pending?.sp && save.owned.includes(pending.sp)) startGame(pending.sp);
 else goTitle();
 $('loading').classList.add('hidden');
@@ -1272,6 +1574,8 @@ function loop() {
   if (mode !== 'menu' && mode !== 'map' && mode !== 'feedback') {
     for (let i = npcs.length - 1; i >= 0; i--) updateNpc(npcs[i], dt);
   }
+  netTick(dt);
+  updatePeers(dt);
   updateCamera(dt);
   updateFloaters(dt);
   renderer.render(scene, camera);

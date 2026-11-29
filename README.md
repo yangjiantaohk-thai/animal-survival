@@ -1,4 +1,4 @@
-# Animal for Survival 🐾 — Version 2
+# Animal for Survival 🐾 — Version 3
 
 A 3D animal survival game for phones, iPads and computers (English / 中文).
 
@@ -45,6 +45,14 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - 💬 Ideas & feedback form (start screen and menu): she writes ideas and sends them to Dad via WeChat.
 - `viewer.html` (dev only): shows every animal side by side for checking models.
 
+**Version 3: play with friends online**
+- 👫 *Play with friends* (start screen and in-game menu): type a nickname, make a room (gets a code like `TIGER-4821`), and invite friends with a link via WeChat; or join with a friend's code.
+- Friends appear in your world with their animal, a name tag and a blue dot on the map. The room maker picks the world; friends who join go straight there (even if they haven't unlocked it yet). If the room maker travels, friends get a "follow" button.
+- Quick chat bubbles (💬): Hi! / Follow me! / Help! / Look! / Friends! / Haha. No free typing, to keep it safe.
+- "Friends can attack each other" switch (off by default, only the room maker can change it). Beating a friend gives +15 coins.
+- How it works: no server of our own and no accounts. Positions go through a free public MQTT relay (EMQX, with HiveMQ and Mosquitto as backups) on a private topic named by the room code. Only the nickname, animal, position and simple actions are sent.
+- Limits: each player still sees their own wild animals (they are not shared yet); the free relay has no guarantee of uptime.
+
 ## Coming next
 
-- Version 3: online play with friends (attacking each other is optional)
+- Shared wild animals between friends; more ideas from the feedback form
