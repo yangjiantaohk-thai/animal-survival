@@ -4,7 +4,7 @@
 // (WeChat etc.) or copies the text so it can be pasted into a chat.
 import { t } from './i18n.js';
 
-export const FEEDBACK_URL = '';
+export const FEEDBACK_URL = 'https://formsubmit.co/ajax/yangjiantao.hk@gmail.com';
 const VERSION = '2.1';
 
 const $ = (id) => document.getElementById(id);
