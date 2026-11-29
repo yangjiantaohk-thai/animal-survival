@@ -23,6 +23,7 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 | Red button | J | Attack (Peck / Kick / Bite; Dive while flying, Charge while sprinting) |
 | Pinch on the game view | Mouse wheel | Camera closer / further |
 | ⟲ button (top right) | | Back to the normal view (also undoes page zoom) |
+| 🔄 button (top right) | | Switch animal and/or world without going back to the title screen |
 | Minimap | M | Big map |
 
 ## What's in the game

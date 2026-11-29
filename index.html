@@ -28,6 +28,7 @@
       <canvas id="minimap" width="240" height="240"></canvas>
       <button id="menuBtn" aria-label="menu">⏸</button>
       <button id="viewBtn" aria-label="reset view">⟲</button>
+      <button id="switchBtn" aria-label="switch">🔄</button>
     </div>
     <div id="compass" class="hidden"><span id="compassArrow">⬆</span><span>🏠</span><span id="compassText"></span></div>
     <div id="foodHint" class="hidden"><span id="foodArrow">⬆</span><span id="foodIcon"></span><span id="foodDist"></span></div>
@@ -141,6 +142,18 @@
       <textarea id="fbText" rows="5"></textarea>
       <button id="fbSend" class="wide" data-i18n="fbSend"></button>
       <p id="fbStatus" class="note"></p>
+    </div>
+  </div>
+
+  <div id="switcher" class="screen hidden">
+    <div class="panel">
+      <button id="switchBack" class="backBtn" data-i18n="back"></button>
+      <h1 data-i18n="switchTitle"></h1>
+      <h2 data-i18n="pickAnimal"></h2>
+      <div id="swAnimals"></div>
+      <h2 data-i18n="pickWorld"></h2>
+      <div id="swWorlds"></div>
+      <p class="note" data-i18n="switchNote"></p>
     </div>
   </div>
 

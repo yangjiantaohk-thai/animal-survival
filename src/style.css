@@ -41,7 +41,7 @@ button { font: inherit; color: inherit; border: none; cursor: pointer; touch-act
 }
 #coins { background: rgba(15,25,18,.5); padding: 4px 12px; border-radius: 20px; font-size: 16px; }
 #minimap { width: 120px; height: 120px; border-radius: 50%; border: 3px solid rgba(255,255,255,.7); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
-#menuBtn, #viewBtn { width: 40px; height: 40px; border-radius: 50%; background: rgba(15,25,18,.55); font-size: 18px; }
+#menuBtn, #viewBtn, #switchBtn { width: 40px; height: 40px; border-radius: 50%; background: rgba(15,25,18,.55); font-size: 18px; }
 
 #compass {
   position: absolute; left: 50%; transform: translateX(-50%); top: calc(36px + env(safe-area-inset-top));
@@ -226,3 +226,12 @@ button.wide.gray { background: #8a8270; }
 #viewBtn { font-size: 20px; }
 html, body, #hud, canvas { touch-action: none; }
 #buttons button, #joyZone { touch-action: none; }
+
+#switcher .panel { max-height: calc(100vh - 32px); overflow-y: auto; }
+#swAnimals, #swWorlds { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+#swAnimals button, #swWorlds button { background: #fff; color: #2d2a1e; border-radius: 14px; padding: 8px 10px; min-width: 84px; border: 3px solid transparent; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+#swAnimals button .e, #swWorlds button .e { font-size: 30px; display: block; }
+#swAnimals button .n, #swWorlds button .n { font-size: 13px; font-weight: 700; }
+#swAnimals button.sel { border-color: #2d5a27; background: #eaf5e4; }
+#swWorlds button.here { border-color: #c77d0a; }
+#swWorlds button.locked { opacity: .5; }

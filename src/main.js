@@ -1712,7 +1712,7 @@ function updateTutorial(dt) {
 }
 
 // ================= screens: start, shop, worlds =================
-const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen', 'friends'];
+const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen', 'friends', 'switcher'];
 function showScreen(id) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
   $('soundBtn2').textContent = `${isMuted() ? '🔇' : '🔊'} ${t('sound')}`;
@@ -2001,6 +2001,47 @@ function resetView() {
   window.scrollTo(0, 0);
 }
 $('viewBtn').addEventListener('click', resetView);
+
+// quick switch: pick another animal and/or world without going back to the title screen
+let swPick = null;
+function openSwitcher() {
+  swPick = swPick && save.owned.includes(swPick) ? swPick : P.sp;
+  mode = 'switch';
+  showScreen('switcher');
+  renderSwitcher();
+}
+function renderSwitcher() {
+  const ab = $('swAnimals');
+  ab.innerHTML = '';
+  for (const sp of SHOP_ORDER.filter((k) => save.owned.includes(k))) {
+    const s = SPECIES[sp], a = animalSave(sp);
+    const b = document.createElement('button');
+    b.className = sp === swPick ? 'sel' : '';
+    b.innerHTML = `<span class="e">${s.emoji}</span><span class="n">${nameOf(s)}</span><br><small>${t('lv')} ${a.level}</small>`;
+    b.addEventListener('click', () => { swPick = sp; sfx('click'); renderSwitcher(); });
+    ab.appendChild(b);
+  }
+  const wb = $('swWorlds');
+  wb.innerHTML = '';
+  const a = animalSave(swPick);
+  unlockWorlds(a, false);
+  const forced = room && !room.host && net.room?.world; // in a friend's room you stay in their world
+  for (const id of BIOME_ORDER) {
+    const w = BIOMES[id];
+    const open = forced ? id === net.room.world : a.worlds.includes(id);
+    const b = document.createElement('button');
+    b.className = `${open ? '' : 'locked'} ${id === B.id ? 'here' : ''}`;
+    b.innerHTML = `<span class="e">${open ? w.emoji : '🔒'}</span><span class="n">${nameOf(w)}</span><br><small>${id === B.id ? t('here') : open ? '' : t('reachLv', { n: w.unlock })}</small>`;
+    b.addEventListener('click', () => {
+      if (!open) { toast(forced ? t('roomMoved', { world: nameOf(BIOMES[net.room.world]) }) : t('reachLv', { n: w.unlock })); return; }
+      sfx('click');
+      travel(swPick, id);
+    });
+    wb.appendChild(b);
+  }
+}
+$('switchBtn').addEventListener('click', openSwitcher);
+$('switchBack').addEventListener('click', () => { mode = 'play'; showScreen(null); });
 
 // ================= main loop =================
 await Promise.all([loadModels(), loadHuman()]);
