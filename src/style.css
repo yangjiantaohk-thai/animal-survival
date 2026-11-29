@@ -198,3 +198,27 @@ button.wide.gray { background: #8a8270; }
 #chatBar { position: absolute; left: 50%; transform: translateX(-50%); top: calc(110px + env(safe-area-inset-top)); display: flex; gap: 6px; pointer-events: auto; }
 #chatInput { width: min(380px, 60vw); font: inherit; font-size: 17px; padding: 10px 14px; border-radius: 20px; border: 2px solid #fff; user-select: text; -webkit-user-select: text; touch-action: auto; }
 #chatSend { width: 46px; border-radius: 50%; background: #2d5a27; font-size: 18px; }
+
+/* ---- chat placement ----
+   Phones (small screens): top centre, under the hearts, only the newest 3 lines.
+   Tablets / iPad: bottom-right corner, above the action buttons, newest 6 lines. */
+#chatLog { left: 50%; transform: translateX(-50%); top: calc(68px + env(safe-area-inset-top)); width: min(360px, 46vw); font-size: 13px; }
+#chatLog div:nth-last-child(n+4) { display: none; }
+#chatBar { top: calc(68px + env(safe-area-inset-top)); z-index: 2; }
+@media (min-width: 900px) and (min-height: 600px) {
+  #chatLog { left: auto; transform: none; top: auto; right: calc(84px + env(safe-area-inset-right)); bottom: calc(150px + env(safe-area-inset-bottom)); width: 300px; font-size: 15px; bottom: calc(184px + env(safe-area-inset-bottom)); }
+  #chatLog div:nth-last-child(n+4) { display: block; }
+  #chatBar { left: auto; transform: none; top: auto; right: calc(84px + env(safe-area-inset-right)); bottom: calc(184px + env(safe-area-inset-bottom)); }
+  #chatInput { width: 250px; }
+  #chatBar:not(.hidden) ~ #chatLog, #chatLog:has(~ #chatBar:not(.hidden)) { bottom: calc(246px + env(safe-area-inset-bottom)); }
+}
+
+/* short screens (phones held sideways): friend buttons in a row left of the action buttons */
+@media (max-height: 500px) {
+  #emoteBtn, #chatBtn, #voiceBtn { width: 44px; height: 44px; font-size: 18px; bottom: calc(24px + env(safe-area-inset-bottom)); }
+  #emoteBtn { right: calc(262px + env(safe-area-inset-right)); }
+  #chatBtn { right: calc(312px + env(safe-area-inset-right)); }
+  #voiceBtn { right: calc(362px + env(safe-area-inset-right)); font-size: 13px; }
+  #talkBtn { left: auto; right: calc(262px + env(safe-area-inset-right)); bottom: calc(78px + env(safe-area-inset-bottom)); padding: 10px 14px; font-size: 14px; }
+  #emotes { right: calc(262px + env(safe-area-inset-right)); bottom: calc(78px + env(safe-area-inset-bottom)); }
+}
