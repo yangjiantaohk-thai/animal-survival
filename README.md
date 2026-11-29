@@ -99,6 +99,10 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - ⛰️ Peaks: much higher and steeper mountains, giant boulders, stone cairns, short alpine grass with tiny flowers, clouds drifting around the peaks, gritty rock ground.
 - 👑 Savanna: tall golden grass, baobab trees, termite mounds, Pride Rock, orange-red cracked earth, pink sunset clouds.
 
+**Update 4.0: more to do (feedback: "make it more fun to play")**
+- 📜 Quests: three goals always on screen (top left, tap to fold): eat, drink, travel, sprint/fly/swim, defeat a certain animal, defeat any animals, discover places, find your home, find golden stars, level up. Each pays coins and XP and is replaced by a new one. Quests are kept per world.
+- ✨ Golden stars: 8 hidden in every world (some on hill and mountain tops, one near the landmark), each with a light beam you can see from far away and a ✨ on the minimap when close. +25 coins each, +300 for finding all 8 in a world.
+
 ## Coming next
 
 - More ideas from the feedback form

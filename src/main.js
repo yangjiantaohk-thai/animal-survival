@@ -8,6 +8,7 @@ import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeR
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { createAmbient } from './ambient.js';
 import { createGrass } from './grass.js';
+import { newQuest, questText, createTreasures } from './quests.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople } from './people.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
@@ -104,6 +105,8 @@ scene.add(sky);
 const world = buildWorld(scene);
 const ambient = createAmbient(scene, heightAt, B.id);
 const grass = createGrass(scene, heightAt, groundColorAt, { ...B, pen: world.farm?.pen });
+save.treasures ||= {};
+const treasures = createTreasures(scene, B, heightAt, WORLD_R, save.treasures[B.id] || []);
 
 const homeBeacon = new THREE.Mesh(
   new THREE.CylinderGeometry(1.2, 1.2, 40, 16, 1, true),
@@ -578,6 +581,8 @@ function rewardKill(sp, at) {
   sfx('coin');
   addXp(s.xp || 0);
   tutEvent('attack');
+  questEvent('hunt', 1, sp);
+  questEvent('huntAny');
   persist();
 }
 
@@ -635,6 +640,7 @@ function startGame(sp) {
   if (save.riders?.[sp]) setRider(true);
   if (!save.tutorialDone) startTutorial();
   else hideTutorial();
+  renderQuests();
   updateHud(true);
 }
 
@@ -671,6 +677,7 @@ function addXp(x) {
     P.maxHp = Math.round(P.s.hp * levelMult());
     P.hp = P.maxHp;
     toast(`${t('levelUp', { n: a.level })}  +${bonus} 🪙`, 'level');
+    setTimeout(() => questEvent('level'), 0);
     const after = stageOf(a.level);
     if (after !== before) setTimeout(() => toast(after === 'young' ? t('grewYoung') : t('grewAdult')), 900);
     unlockWorlds(a, true);
@@ -739,12 +746,13 @@ function doAct() {
   if (!e && !d) return;
   const drink = d && (!e || P.thirst < P.hunger);
   P.eatT = 1.4;
-  if (drink) { P.thirst = Math.min(100, P.thirst + 22); sfx('drink'); tutEvent('drink'); }
+  if (drink) { P.thirst = Math.min(100, P.thirst + 22); sfx('drink'); tutEvent('drink'); questEvent('drink'); }
   else {
     if (P.s.diet === 'meat') { const c = nearCarcass(); if (c) { c.meat -= 34; if (!npcOwner) sendEvent({ t: 'npcEat', nid: c.nid, amt: 34 }); } }
     P.hunger = Math.min(100, P.hunger + (P.s.diet === 'meat' ? 30 : 18));
     sfx('eat');
     tutEvent('eat');
+    questEvent('eat');
   }
 }
 
@@ -951,6 +959,7 @@ function updatePlayer(dt) {
       save.coins += 50;
       toast(t('homeFound'), 'home');
       tutEvent('home');
+      questEvent('home');
       persist();
     }
     P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.08 * dt);
@@ -1030,6 +1039,7 @@ function updateExploration(dt) {
       save.zones.push(key);
       save.coins += ZONE_COINS;
       toast(t('newPlace', { name: nameOf(zn), c: ZONE_COINS }), 'discover');
+      questEvent('discover');
       changed = true;
     }
   }
@@ -1089,6 +1099,7 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     }
   }
   ctx.font = `${Math.round(size / 13)}px sans-serif`;
+  for (const it of treasures.items) if (!it.got && Math.hypot(it.x - P.x, it.z - P.z) < 45) ctx.fillText('✨', (it.x - ox) * k, (it.z - oz) * k);
   for (const f of waterSpot ? [...foodSpots, waterSpot] : foodSpots) {
     const fx2 = (f.x - ox) * k, fz2 = (f.z - oz) * k;
     if (fx2 > 0 && fz2 > 0 && fx2 < size && fz2 < size) ctx.fillText(FOOD_ICON[f.kind][0], fx2, fz2);
@@ -1653,6 +1664,63 @@ function updateVoiceUi() {
 }
 voice.onChange = updateVoiceUi;
 
+// ================= quests =================
+function questCtx() {
+  return {
+    species: P.s, SPECIES, worldNpcs: Object.keys(B.npcs),
+    zonesLeft: ZONES.filter((z) => !save.zones.includes(`${B.id}:${z.id}`)).length,
+    homeFound: !!animalSave(P.sp).homes[B.id], treasuresLeft: treasures.left(),
+  };
+}
+function questList() {
+  save.quests ||= {};
+  const list = (save.quests[B.id] ||= []);
+  // drop quests this animal can't do (e.g. "drink" for a fish) and keep three
+  for (let i = list.length - 1; i >= 0; i--) {
+    const q = list[i];
+    if ((q.k === 'drink' && P.s.type === 'water') || (q.k === 'fly' && P.s.type !== 'sky') || (q.k === 'swim' && P.s.type !== 'water') || (q.k === 'sprint' && P.s.type !== 'land')) list.splice(i, 1);
+  }
+  while (list.length < 3) list.push(newQuest(questCtx(), list.map((q) => q.k)));
+  return list;
+}
+function renderQuests() {
+  if (!P.sp) return;
+  const box = $('questList');
+  box.innerHTML = '';
+  for (const q of questList()) {
+    const d = document.createElement('div');
+    const pct = Math.min(100, (q.p / q.n) * 100);
+    d.innerHTML = `<span class="qt"></span><span class="qp">${Math.floor(Math.min(q.p, q.n))}/${q.n}</span><i style="width:${pct}%"></i>`;
+    d.querySelector('.qt').textContent = questText(q, t, nameOf, SPECIES);
+    box.appendChild(d);
+  }
+  $('questStars').textContent = `✨ ${8 - treasures.left()}/8`;
+}
+let questRenderT = 0;
+function questEvent(k, amount = 1, extra) {
+  if (!P.sp || mode === 'title') return;
+  const list = questList();
+  let changed = false;
+  for (let i = 0; i < list.length; i++) {
+    const q = list[i];
+    if (q.k !== k || (q.sp && q.sp !== extra)) continue;
+    q.p += amount;
+    changed = true;
+    if (q.p >= q.n) {
+      save.coins += q.coins;
+      toast(t('questDone', { c: q.coins }), 'level');
+      addXp(q.xp);
+      list[i] = newQuest(questCtx(), list.map((x) => x.k));
+    }
+  }
+  if (changed) {
+    persist();
+    // distances change every frame: redraw at most a few times a second
+    if (k === 'move' || k === 'swim' || k === 'sprint' || k === 'fly') { if (time - questRenderT > 0.3) { questRenderT = time; renderQuests(); } }
+    else renderQuests();
+  }
+}
+
 // ================= tutorial =================
 const tut = { steps: [], i: 0, moved: 0, looked: 0, landT: 0 };
 function startTutorial() {
@@ -1820,6 +1888,7 @@ function goTitle() {
 
 function refreshLang() {
   applyI18n();
+  renderQuests();
   renderFriends();
   renderStart();
   if (mode === 'shop') renderShop();
@@ -2041,6 +2110,7 @@ function renderSwitcher() {
   }
 }
 $('switchBtn').addEventListener('click', openSwitcher);
+$('questHead').addEventListener('click', () => $('quests').classList.toggle('closed'));
 $('switchBack').addEventListener('click', () => { mode = 'play'; showScreen(null); });
 
 // ================= main loop =================
@@ -2076,7 +2146,26 @@ function loop() {
   if (P.sp && (mode === 'play' || mode === 'dead')) {
     const lx = P.x, lz = P.z;
     updatePlayer(dt);
-    tut.moved += Math.hypot(P.x - lx, P.z - lz);
+    const moved = Math.hypot(P.x - lx, P.z - lz);
+    tut.moved += moved;
+    if (mode === 'play' && moved > 0 && moved < 5) {
+      questEvent('move', moved);
+      if (P.s.type === 'land' && input.sprint) questEvent('sprint', moved);
+      if (P.s.type === 'water' && P.inWater) questEvent('swim', moved);
+    }
+    if (mode === 'play' && P.flying) questEvent('fly', dt);
+    const star = mode === 'play' && P.alive ? treasures.update(time, P.x, P.y, P.z) : treasures.update(time, 1e9, 0, 1e9);
+    if (star) {
+      (save.treasures[B.id] ||= []).push(star.id);
+      const got = 8 - treasures.left();
+      save.coins += 25;
+      addXp(20);
+      toast(t('starFound', { a: got, b: 8 }), 'discover');
+      if (got === 8) { save.coins += 300; setTimeout(() => toast(t('allStars'), 'level'), 1500); }
+      persist();
+      questEvent('treasure');
+      renderQuests();
+    }
     if (mode === 'play') {
       updateExploration(dt);
       updateMinimap(dt);
@@ -2111,4 +2200,4 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // debugging hook, only when running on this computer
-if (location.hostname === 'localhost') window.__dbg = { npcs, net, P, hit: (n, d) => hitNpc(n, d), save: () => save, setCam: (y) => { camYaw = y; }, get owner() { return npcOwner; } };
+if (location.hostname === 'localhost') window.__dbg = { npcs, net, P, hit: (n, d) => hitNpc(n, d), save: () => save, setCam: (y) => { camYaw = y; }, treasures: () => treasures, eat: () => doAct(), get owner() { return npcOwner; } };

@@ -235,3 +235,14 @@ html, body, #hud, canvas { touch-action: none; }
 #swAnimals button.sel { border-color: #2d5a27; background: #eaf5e4; }
 #swWorlds button.here { border-color: #c77d0a; }
 #swWorlds button.locked { opacity: .5; }
+
+#quests { position: absolute; left: calc(10px + env(safe-area-inset-left)); top: calc(150px + env(safe-area-inset-top)); width: 210px; background: rgba(15,25,18,.45); border-radius: 12px; padding: 6px 9px; font-size: 12px; pointer-events: auto; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#questHead { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#questHead .tog { margin-left: auto; }
+#quests.closed #questList { display: none; }
+#quests.closed .tog { transform: rotate(-90deg); }
+#questList div { position: relative; margin-top: 4px; padding: 3px 6px; background: rgba(255,255,255,.12); border-radius: 7px; display: flex; gap: 6px; overflow: hidden; }
+#questList .qt { flex: 1; z-index: 1; }
+#questList .qp { z-index: 1; font-weight: 700; color: #ffe082; }
+#questList i { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(120,200,90,.35); }
+@media (max-height: 500px) { #quests { top: calc(130px + env(safe-area-inset-top)); width: 180px; font-size: 11px; } #stats { transform: scale(.88); transform-origin: top left; } }
