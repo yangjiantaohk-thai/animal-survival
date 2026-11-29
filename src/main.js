@@ -8,6 +8,7 @@ import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeR
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { createAmbient } from './ambient.js';
 import { loadModels } from './gltfModels.js';
+import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople } from './people.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -550,8 +551,17 @@ function spawnPointFor(sp) {
   return { x: SPAWN.land.x, y: heightAt(SPAWN.land.x, SPAWN.land.z), z: SPAWN.land.z };
 }
 
+const RIDEABLE = ['horse', 'whiteHorse', 'donkey', 'zebra'];
+function setRider(on) {
+  if (P.rider) { P.rider.root.parent?.remove(P.rider.root); P.rider = null; }
+  if (on && P.m?.kind === 'gltf' && hasHuman()) { P.rider = buildHuman(5); seatOn(P.rider, P.m); }
+  (save.riders ||= {})[P.sp] = !!on;
+  persist();
+  $('btnRider').classList.toggle('pressed', !!P.rider);
+}
 function startGame(sp) {
   if (P.m) scene.remove(P.m.root);
+  P.rider = null;
   P.sp = sp; P.s = SPECIES[sp];
   P.m = buildModel(sp);
   scene.add(P.m.root);
@@ -579,6 +589,8 @@ function startGame(sp) {
   $('hud').classList.remove('hidden');
   $('worldLabel').textContent = `${B.emoji} ${nameOf(B)}`;
   setupButtons();
+  $('btnRider').classList.toggle('hidden', !(RIDEABLE.includes(sp) && P.m.kind === 'gltf' && hasHuman()));
+  if (save.riders?.[sp]) setRider(true);
   if (!save.tutorialDone) startTutorial();
   else hideTutorial();
   updateHud(true);
@@ -1786,6 +1798,7 @@ function bindHold(id, on, off) {
   el.addEventListener('pointerleave', up);
 }
 bindHold('btnAttack', attack);
+$('btnRider').addEventListener('click', () => { setRider(!P.rider); toast(P.rider ? t('riderOn') : t('riderOff')); });
 bindHold('btnAct', doAct);
 bindHold('btnSpecial', () => { if (P.s.type === 'land') { input.sprint = true; sfx('dash'); } else doSpecial(); }, () => { input.sprint = false; });
 bindHold('btnUp', () => (input.up = true), () => (input.up = false));
@@ -1915,7 +1928,8 @@ document.querySelectorAll('.langBtn, .langBtn2').forEach((b) => b.addEventListen
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // ================= main loop =================
-await loadModels();
+await Promise.all([loadModels(), loadHuman()]);
+const farmPeople = createFarmPeople(scene, world.farm, heightAt, (sp) => buildModel(sp), animate);
 populate();
 applyI18n();
 if (room?.code) joinRoom(room.code, (ok) => { if (ok && room.host && P.sp) setRoom({ world: B.id, pvp: !!room.pvp }); });
@@ -1937,6 +1951,8 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   time += dt;
   world.update(time, dt, camera.position);
+  farmPeople.update(time, dt, camera.position);
+  if (P.rider) updateHuman(P.rider, dt);
   ambient.update(time, dt, P.sp ? P.x : camera.position.x, P.sp ? P.z : camera.position.z);
   homeBeacon.material.opacity = 0.16 + Math.sin(time * 3) * 0.06;
 

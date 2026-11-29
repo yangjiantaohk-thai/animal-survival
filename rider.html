@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="UTF-8"><title>Rider test (dev only)</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#9fb7c9}</style></head>
+<body><script type="module">
+import * as THREE from 'three';
+import { buildModel, animate } from './src/models.js';
+import { loadModels } from './src/gltfModels.js';
+import { loadHuman, buildHuman, seatOn, updateHuman, play, SIT } from './src/people.js';
+const qs = new URLSearchParams(location.search);
+if (qs.get('l')) SIT.LeftUpLeg = qs.get('l').split(',').map(Number);
+if (qs.get('r')) SIT.RightUpLeg = qs.get('r').split(',').map(Number);
+await Promise.all([loadModels(), loadHuman()]);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.setPixelRatio(devicePixelRatio);
+document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fb7c9);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x556644, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(5, 10, 6); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshStandardMaterial({ color: 0x6d8a4a })); ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const horse = buildModel('horse'); scene.add(horse.root);
+const rider = buildHuman(0); seatOn(rider, horse);
+const stand = buildHuman(1); stand.root.position.set(2, 0, 0); scene.add(stand.root); play(stand, 'Walk');
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
+const view = new URLSearchParams(location.search).get('view') || 'side';
+const clock = new THREE.Clock(); let t = 0;
+(function loop() { requestAnimationFrame(loop); const dt = clock.getDelta(); t += dt;
+  const a = view === 'side' ? Math.PI / 2 : view === 'front' ? 0 : 0.9;
+  cam.position.set(Math.sin(a) * 6, 2, Math.cos(a) * 6); cam.lookAt(0.5, 1.1, 0);
+  animate(horse, { dt, v: 0, t }); updateHuman(rider, dt); updateHuman(stand, dt); r.render(scene, cam); })();
+</script></body></html>

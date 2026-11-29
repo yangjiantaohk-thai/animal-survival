@@ -74,6 +74,12 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - 🌾 Sunny Farm in Golden Wind Plains: a stable with stalls and hay, a farmhouse, a turning windmill, a fenced paddock with a water trough, a dirt yard and hay bales. Cows, donkeys, alpacas and white horses (real models) live in the paddock and are also in the Animal Shop.
 - A landmark in every other world: ❄️ Igloo Village with a flickering campfire, 🌴 a stepped jungle temple with vines, ⛰️ a log cabin and lookout tower, 👑 golden castle ruins with towers, an arch and a throne. Each is a new place to discover.
 
+**Update 3.6: people and riding (feedback: "add people; people can ride horses")**
+- Farmers (CC0 "Animated Human" by Quaternius, dressed with different shirt / trouser / hair colours) walk between the stable, farmhouse, windmill, trough and hay bales, and stop to work.
+- Two riders trot around Sunny Farm on a brown horse and a white horse.
+- 🧑 Rider button for the player's horse, white horse, donkey or zebra (when it uses a real model): puts a rider on your back; remembered per animal.
+- Dev pages: `rider.html` for checking the riding pose.
+
 ## Coming next
 
 - More ideas from the feedback form
