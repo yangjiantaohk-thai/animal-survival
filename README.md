@@ -92,6 +92,13 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - Pinch with two fingers on the game view (or use the mouse wheel) to move the camera closer or further away.
 - ⟲ button under the pause button: camera back to normal, and it also resets any page zoom.
 
+**Update 3.9 (feedback: "the worlds all look the same")** – every world now has its own style:
+- 🌾 Plains: patches of wildflowers, fluffy white clouds, lawn grass, the farm.
+- ❄️ Tundra: polar twilight sky with a moving aurora, ice-crystal spires, snowdrifts, ice floes on the lake, sparkling snow ground, no grass.
+- 🌴 Jungle: ferns instead of grass, palm trees along the water, red/orange/pink tropical flowers, lily pads with lotus flowers, low mist, mossy ground.
+- ⛰️ Peaks: much higher and steeper mountains, giant boulders, stone cairns, short alpine grass with tiny flowers, clouds drifting around the peaks, gritty rock ground.
+- 👑 Savanna: tall golden grass, baobab trees, termite mounds, Pride Rock, orange-red cracked earth, pink sunset clouds.
+
 ## Coming next
 
 - More ideas from the feedback form

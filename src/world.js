@@ -4,6 +4,7 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import { makeNoise, mulberry32 } from './noise.js';
 import { BIOMES } from './biomes.js';
 import { buildFarm, buildLandmark } from './props.js';
+import { buildDecor } from './decor.js';
 
 export const WORLD_SIZE = 500;
 export const WORLD_R = 232; // players and animals stay inside this radius
@@ -141,12 +142,31 @@ export function buildWorld(scene) {
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const x = c.getContext('2d');
     x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 9000; i++) {
-      const v = 170 + Math.random() * 85;
-      x.strokeStyle = `rgba(${v},${v},${v},0.55)`;
-      x.lineWidth = 1;
-      const px = Math.random() * 256, py = Math.random() * 256, a = -Math.PI / 2 + (Math.random() - 0.5) * 0.9, l = 2 + Math.random() * 5;
-      x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+    if (B.id === 'snow') {
+      // soft snow with sparkles
+      for (let i = 0; i < 4000; i++) { const v = 215 + Math.random() * 40; x.fillStyle = `rgb(${v},${v},${v + 5})`; x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
+      for (let i = 0; i < 300; i++) { x.fillStyle = '#fff'; x.fillRect(Math.random() * 256, Math.random() * 256, 1, 1); }
+    } else if (B.id === 'mountain') {
+      // gritty rock and short turf
+      for (let i = 0; i < 2500; i++) { const v = 150 + Math.random() * 100; x.fillStyle = `rgba(${v},${v},${v},0.6)`; x.beginPath(); x.arc(Math.random() * 256, Math.random() * 256, 0.5 + Math.random() * 2.2, 0, 7); x.fill(); }
+      x.strokeStyle = 'rgba(90,90,90,.35)';
+      for (let i = 0; i < 40; i++) { let px = Math.random() * 256, py = Math.random() * 256; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 5; k++) { px += (Math.random() - 0.5) * 20; py += (Math.random() - 0.5) * 20; x.lineTo(px, py); } x.stroke(); }
+    } else if (B.id === 'super') {
+      // dry savanna earth: cracks and dry grass
+      x.strokeStyle = 'rgba(120,110,100,.45)';
+      for (let i = 0; i < 70; i++) { let px = Math.random() * 256, py = Math.random() * 256; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 4; k++) { px += (Math.random() - 0.5) * 30; py += (Math.random() - 0.5) * 30; x.lineTo(px, py); } x.stroke(); }
+      for (let i = 0; i < 5000; i++) { const v = 180 + Math.random() * 70; x.strokeStyle = `rgba(${v},${v},${v - 20},0.5)`; const px = Math.random() * 256, py = Math.random() * 256; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (Math.random() - 0.5) * 4, py - 3 - Math.random() * 4); x.stroke(); }
+    } else {
+      // lawn (plains) or moss and leaf litter (jungle)
+      const n = B.id === 'rainforest' ? 6000 : 9000;
+      for (let i = 0; i < n; i++) {
+        const v = 170 + Math.random() * 85;
+        x.strokeStyle = `rgba(${v},${v},${v},0.55)`;
+        x.lineWidth = 1;
+        const px = Math.random() * 256, py = Math.random() * 256, a = -Math.PI / 2 + (Math.random() - 0.5) * 0.9, l = 2 + Math.random() * 5;
+        x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+      }
+      if (B.id === 'rainforest') for (let i = 0; i < 400; i++) { const v = 120 + Math.random() * 60; x.fillStyle = `rgba(${v},${v - 10},${v - 30},0.5)`; x.beginPath(); x.ellipse(Math.random() * 256, Math.random() * 256, 3, 1.6, Math.random() * 3, 0, 7); x.fill(); }
     }
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -476,6 +496,9 @@ export function buildWorld(scene) {
     else landmark = buildLandmark(root, L.kind, at, trees);
   }
 
+  // ---------- this world's own scenery
+  const decor = buildDecor(root, B, heightAt, rnd, trees, isReserved);
+
   // ---------- weather (snow flakes or rain drops around the camera)
   let weather = null;
   if (B.weather) {
@@ -495,6 +518,7 @@ export function buildWorld(scene) {
 
   function update(time, dt, cam) {
     farm?.update(time);
+    decor.update(dt, time);
     landmark?.update(time);
     const p = wg.attributes.position;
     for (let i = 0; i < p.count; i++) {

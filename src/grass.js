@@ -10,8 +10,11 @@ const CHUNK = 16;
 export function createGrass(scene, heightAt, groundColorAt, biome) {
   const phone = Math.min(innerWidth, innerHeight) < 500;
   const radius = phone ? 34 : 46;
-  const density = (biome.id === 'snow' ? 0.2 : 1) * (phone ? 1500 : 2600); // tufts per chunk (16 x 16 m)
-  const tall = Math.min(1.6, biome.grassScale || 1);
+  // each world has its own ground cover
+  const KIND = { grassland: 'lawn', snow: 'none', rainforest: 'fern', mountain: 'alpine', super: 'savanna' }[biome.id] || 'lawn';
+  const per = { lawn: 2600, alpine: 2200, savanna: 2400, fern: 420, none: 0 }[KIND];
+  const density = Math.round(per * (phone ? 0.58 : 1)); // tufts per chunk (16 x 16 m)
+  const tall = { lawn: 1, alpine: 0.6, savanna: 2.4, fern: 0.62, none: 1 }[KIND];
   const pen = biome.pen; // the farm paddock: short grazed grass
 
   // one tuft = 5 thin curved blades
@@ -25,7 +28,14 @@ export function createGrass(scene, heightAt, groundColorAt, biome) {
     }
   }
   // a small tuft: 4 fine blades spread a little apart so the ground looks like a lawn, not bushes
-  const tuft = mergeGeometries([0, 1, 2, 3].map((k) => blade.clone().rotateZ((k - 1.5) * 0.12).translate(Math.cos(k * 1.9) * 0.05, 0, Math.sin(k * 1.9) * 0.05).rotateY(k * 1.57)));
+  let tuft = mergeGeometries([0, 1, 2, 3].map((k) => blade.clone().rotateZ((k - 1.5) * 0.12).translate(Math.cos(k * 1.9) * 0.05, 0, Math.sin(k * 1.9) * 0.05).rotateY(k * 1.57)));
+  if (KIND === 'fern') {
+    // a fern: 7 arching fronds
+    const frond = new THREE.PlaneGeometry(0.22, 1.1, 1, 5).translate(0, 0.55, 0);
+    const p = frond.attributes.position;
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) * Math.sin((y / 1.1) * Math.PI) * 1.4); p.setZ(i, (y / 1.1) ** 2 * 0.7); }
+    tuft = mergeGeometries([0, 1, 2, 3, 4, 5, 6].map((k) => frond.clone().rotateX(-0.25).rotateY((k / 7) * Math.PI * 2)));
+  }
   tuft.computeVertexNormals();
 
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
@@ -47,6 +57,7 @@ export function createGrass(scene, heightAt, groundColorAt, biome) {
   const c = new THREE.Color(), base = new THREE.Color();
 
   function buildChunk(cx, cz) {
+    if (!density) return new THREE.Group();
     const rnd = mulberry32((cx * 73856093) ^ (cz * 19349663));
     const x0 = cx * CHUNK, z0 = cz * CHUNK;
     groundColorAt(x0 + CHUNK / 2, z0 + CHUNK / 2, base);
@@ -55,7 +66,7 @@ export function createGrass(scene, heightAt, groundColorAt, biome) {
     for (let i = 0; i < density; i++) {
       const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK;
       const h = heightAt(x, z);
-      if (h < 0.8 || h > Math.min(30, biome.palette.snowLine)) continue;
+      if (h < 0.8 || h > Math.min(KIND === 'alpine' ? 45 : 30, biome.palette.snowLine)) continue;
       dummy.position.set(x, h - 0.03, z);
       dummy.rotation.set(0, rnd() * 6.28, 0);
       const grazed = pen && Math.abs(x - pen.x) < pen.w / 2 && Math.abs(z - pen.z) < pen.d / 2;
@@ -64,6 +75,9 @@ export function createGrass(scene, heightAt, groundColorAt, biome) {
       dummy.updateMatrix();
       mesh.setMatrixAt(n, dummy.matrix);
       c.copy(base).multiplyScalar(0.92 + rnd() * 0.22);
+      if (KIND === 'savanna') c.setRGB(0.78, 0.66, 0.36).multiplyScalar(0.85 + rnd() * 0.3);
+      if (KIND === 'fern') c.setRGB(0.18, 0.42, 0.14).multiplyScalar(0.8 + rnd() * 0.5);
+      if (KIND === 'alpine' && rnd() < 0.06) c.set([0x8a6ad0, 0xffffff, 0xf2c030][Math.floor(rnd() * 3)]); // tiny flowers
       if (rnd() < 0.08) c.lerp(new THREE.Color(0.72, 0.68, 0.38), 0.3); // a few dry blades
       if (biome.id === 'snow') c.lerp(new THREE.Color(0.55, 0.55, 0.4), 0.6);
       mesh.setColorAt(n++, c);
