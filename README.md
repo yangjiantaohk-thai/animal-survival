@@ -80,6 +80,10 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - 🧑 Rider button for the player's horse, white horse, donkey or zebra (when it uses a real model): puts a rider on your back; remembered per animal.
 - Dev pages: `rider.html` for checking the riding pose.
 
+**Update 3.7 (feedback: "animals walk through rocks and fences", "not enough grass")**
+- Collisions: every rock bigger than a pebble, the paddock fence (with a gate on the yard side), building walls and trees now block movement for you and for wild animals; you can no longer walk through animals either. Colliders are kept in a grid so the checks stay fast.
+- Dense grass: within ~46 m of you (34 m on phones) the ground is covered with thousands of grass tufts that sway in the wind; it is built in 16 m chunks a little at a time so the game doesn't stutter.
+
 ## Coming next
 
 - More ideas from the feedback form

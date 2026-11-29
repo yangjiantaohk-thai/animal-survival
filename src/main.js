@@ -7,6 +7,7 @@ import { setupFeedback, renderFeedback } from './feedback.js';
 import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode } from './net.js';
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { createAmbient } from './ambient.js';
+import { createGrass } from './grass.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople } from './people.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
@@ -102,6 +103,7 @@ scene.add(sky);
 
 const world = buildWorld(scene);
 const ambient = createAmbient(scene, heightAt, B.id);
+const grass = createGrass(scene, heightAt, groundColorAt, B);
 
 const homeBeacon = new THREE.Mesh(
   new THREE.CylinderGeometry(1.2, 1.2, 40, 16, 1, true),
@@ -190,15 +192,55 @@ function nearWater(x, z, r = 2.5) {
   return false;
 }
 
+// colliders (trees, rocks, walls, fences) sorted into a grid so checks stay fast
+const CG = 8;
+let colGrid = null;
+function buildColGrid() {
+  colGrid = new Map();
+  for (const c of world.trees) {
+    const r = c.r + 2;
+    for (let gx = Math.floor((c.x - r) / CG); gx <= Math.floor((c.x + r) / CG); gx++) {
+      for (let gz = Math.floor((c.z - r) / CG); gz <= Math.floor((c.z + r) / CG); gz++) {
+        const k = gx * 100000 + gz;
+        if (!colGrid.has(k)) colGrid.set(k, []);
+        colGrid.get(k).push(c);
+      }
+    }
+  }
+}
 function pushOutOfTrees(o, radius) {
-  for (const tr of world.trees) {
-    const dx = o.x - tr.x, dz = o.z - tr.z;
-    const min = tr.r + radius;
+  if (!colGrid) buildColGrid();
+  const list = colGrid.get(Math.floor(o.x / CG) * 100000 + Math.floor(o.z / CG));
+  if (!list) return false;
+  let hit = false;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const tr of list) {
+      const dx = o.x - tr.x, dz = o.z - tr.z;
+      const min = tr.r + radius;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < min * min && d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        o.x = tr.x + (dx / d) * min;
+        o.z = tr.z + (dz / d) * min;
+        hit = true;
+      }
+    }
+  }
+  return hit;
+}
+
+// the player can't walk through living animals (or friends' animals)
+function pushOutOfAnimals(o, radius) {
+  for (const n of npcs) {
+    if (n.dead || n.s.type !== 'land' && n.s.type !== P.s?.type) continue;
+    if (Math.abs(n.y - o.y) > 1.5 + n.s.radius) continue;
+    const dx = o.x - n.x, dz = o.z - n.z;
+    const min = n.s.radius * 0.8 + radius;
     const d2 = dx * dx + dz * dz;
     if (d2 < min * min && d2 > 1e-6) {
       const d = Math.sqrt(d2);
-      o.x = tr.x + (dx / d) * min;
-      o.z = tr.z + (dz / d) * min;
+      o.x = n.x + (dx / d) * min;
+      o.z = n.z + (dz / d) * min;
     }
   }
 }
@@ -387,7 +429,7 @@ function updateNpc(n, dt, pls) {
     if (validFor(s, nx, nz) && (!n.pen || inPen(n.pen, nx, nz))) { n.x = nx; n.z = nz; moving = true; }
     else { n.timer = 0; n.yaw += 1.5; }
   }
-  if (s.type === 'land' && !camFar) pushOutOfTrees(n, s.radius);
+  if (s.type === 'land' && pushOutOfTrees(n, s.radius * 0.8) && behaviour === 'wander') { n.timer = Math.min(n.timer, 0.5); }
   n.v = moving ? spd : 0;
 
   const g = heightAt(n.x, n.z);
@@ -836,6 +878,7 @@ function updatePlayer(dt) {
     if (ok) {
       P.x = nx; P.z = nz;
       if (!(P.flying && P.y - nh > 6) && !(s.type === 'water' && P.inWater)) pushOutOfTrees(P, s.radius * P.scale);
+      if (!P.flying) pushOutOfAnimals(P, s.radius * P.scale * 0.8);
     }
     P.yaw = lerpAngle(P.yaw, Math.atan2(dx, dz), 1 - Math.exp(-10 * dt));
     P.speedNow = ok ? speed * mag : 0;
@@ -1951,6 +1994,7 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   time += dt;
   world.update(time, dt, camera.position);
+  grass.update(time, P.sp ? P.x : camera.position.x, P.sp ? P.z : camera.position.z);
   farmPeople.update(time, dt, camera.position);
   if (P.rider) updateHuman(P.rider, dt);
   ambient.update(time, dt, P.sp ? P.x : camera.position.x, P.sp ? P.z : camera.position.z);
@@ -1994,4 +2038,4 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // debugging hook, only when running on this computer
-if (location.hostname === 'localhost') window.__dbg = { npcs, net, P, hit: (n, d) => hitNpc(n, d), save: () => save, get owner() { return npcOwner; } };
+if (location.hostname === 'localhost') window.__dbg = { npcs, net, P, hit: (n, d) => hitNpc(n, d), save: () => save, setCam: (y) => { camYaw = y; }, get owner() { return npcOwner; } };

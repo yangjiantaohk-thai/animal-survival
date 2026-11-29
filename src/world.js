@@ -442,7 +442,7 @@ export function buildWorld(scene) {
     rocks.setMatrixAt(ri, dummy.matrix);
     groundColorAt(x, z, leafColor).lerp(_c1.setRGB(...B.palette.rock), 0.75);
     rocks.setColorAt(ri++, leafColor);
-    if (s > 0.9) trees.push({ x, z, r: s * 0.9 });
+    if (s > 0.45) trees.push({ x, z, r: s * 1.05 }); // anything bigger than a pebble blocks the way
   }
   rocks.count = ri;
   rocks.castShadow = true;

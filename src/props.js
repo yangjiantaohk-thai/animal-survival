@@ -158,14 +158,26 @@ export function buildFarm(root, at, heightAt, colliders) {
     const railMat = woodLight;
     const sides = [[-pen.w / 2, -pen.d / 2, pen.w / 2, -pen.d / 2], [pen.w / 2, -pen.d / 2, pen.w / 2, pen.d / 2], [pen.w / 2, pen.d / 2, -pen.w / 2, pen.d / 2], [-pen.w / 2, pen.d / 2, -pen.w / 2, -pen.d / 2]];
     const posts = [];
-    for (const [x1, z1, x2, z2] of sides) {
-      const len = Math.hypot(x2 - x1, z2 - z1), n = Math.round(len / 2.5);
-      for (let i = 0; i < n; i++) posts.push([x1 + ((x2 - x1) * i) / n, z1 + ((z2 - z1) * i) / n]);
+    const GATE = 3.6; // gap in the side facing the yard so you can walk in
+    const rail = (x1, z1, x2, z2) => {
+      const len = Math.hypot(x2 - x1, z2 - z1);
       for (const y of [0.55, 1.05]) {
         const r = box(len, 0.12, 0.08, railMat, (x1 + x2) / 2, y, (z1 + z2) / 2, fence);
         r.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
       }
-    }
+      // the fence blocks movement: small colliders all along the rails
+      const n = Math.max(1, Math.ceil(len / 0.7));
+      for (let i = 0; i <= n; i++) colliders.push({ x: pen.x + x1 + ((x2 - x1) * i) / n, z: pen.z + z1 + ((z2 - z1) * i) / n, r: 0.35 });
+    };
+    sides.forEach(([x1, z1, x2, z2], si) => {
+      const len = Math.hypot(x2 - x1, z2 - z1), n = Math.round(len / 2.5);
+      for (let i = 0; i < n; i++) posts.push([x1 + ((x2 - x1) * i) / n, z1 + ((z2 - z1) * i) / n]);
+      if (si === 0) {
+        rail(x1, z1, -GATE / 2, z1);
+        rail(GATE / 2, z1, x2, z2);
+        posts.push([-GATE / 2, z1], [GATE / 2, z1]);
+      } else rail(x1, z1, x2, z2);
+    });
     const im = new THREE.InstancedMesh(postGeo, woodLight, posts.length);
     const d = new THREE.Object3D();
     posts.forEach(([x, z], i) => { d.position.set(x, 0.7, z); d.updateMatrix(); im.setMatrixAt(i, d.matrix); });
