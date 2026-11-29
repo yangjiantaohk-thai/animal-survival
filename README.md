@@ -31,7 +31,7 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - Hunger and thirst bars. Water animals can leave the water only briefly.
 - Wild animals never attack first: plant eaters run away, meat eaters fight back only after you attack them.
 - Coins for defeating animals, levelling up, exploring, discovering named places and finding homes.
-- Die 5 times → back to Level 1 as a baby. Minimap with fog of war, plus a big map. Progress is saved on the device.
+- Die 10 times → back to Level 1 as a baby. Minimap with fog of war, plus a big map. Progress is saved on the device.
 
 **Version 2**
 - Five worlds: 🌾 Golden Wind Plains (Lv 1), ❄️ Frostfang Tundra (Lv 3, snowfall), 🌴 Misty Jungle (Lv 5, rain and a river), ⛰️ Thunder Peak (Lv 7, high mountains), 👑 Kingdom of Legends (Lv 10, sunset savanna). Each world has its own animals, named places and homes. A world unlocks for an animal once that animal reaches the level shown.

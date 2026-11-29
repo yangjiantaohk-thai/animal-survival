@@ -35,8 +35,11 @@ if (!save.v) {
     if (a.tutorialDone) save.tutorialDone = true;
   }
 }
+const MAX_LIVES = 10;
 const animalSave = (sp) => {
-  const a = (save.animals[sp] ||= { level: 1, xp: 0, lives: 5, homes: {}, worlds: ['grassland'] });
+  const a = (save.animals[sp] ||= { level: 1, xp: 0, lives: MAX_LIVES, homes: {}, worlds: ['grassland'] });
+  // saves from before 10 lives get the 5 extra lives once
+  if (!a.lives10) { a.lives = Math.min(MAX_LIVES, a.lives + 5); a.lives10 = true; }
   a.homes ||= {}; a.worlds ||= ['grassland'];
   return a;
 };
@@ -588,7 +591,7 @@ function die() {
   const a = animalSave(P.sp);
   a.lives--;
   let over = false;
-  if (a.lives <= 0) { over = true; a.level = 1; a.xp = 0; a.lives = 5; }
+  if (a.lives <= 0) { over = true; a.level = 1; a.xp = 0; a.lives = MAX_LIVES; }
   persist();
   setTimeout(() => {
     $('deadTitle').textContent = over ? t('gameOver') : t('youDied');
@@ -1048,7 +1051,7 @@ function updateHud(force) {
   setBar('foodBar', P.hunger);
   setBar('waterBar', P.thirst);
   setBar('stamBar', P.stamina);
-  $('lives').textContent = '❤️'.repeat(a.lives) + '🖤'.repeat(5 - a.lives);
+  $('lives').textContent = '❤️'.repeat(a.lives) + '🖤'.repeat(Math.max(0, MAX_LIVES - a.lives));
   $('coinNum').textContent = save.coins;
   updateNetBadge();
 
@@ -1623,7 +1626,7 @@ function animalCard(sp, extra) {
   b.className = 'card';
   b.innerHTML = `<div class="emoji">${s.emoji}</div><div class="name">${nameOf(s)}</div>
     <div class="type ${s.type}">${t(s.type)}</div> <span class="diet">${s.diet === 'meat' ? '🍖' : '🌿'}</span>
-    <div class="info">${extra ?? `${t('lv')} ${a.level} · ${t(stageOf(a.level))}<br>${'❤️'.repeat(a.lives)}`}</div>`;
+    <div class="info">${extra ?? `${t('lv')} ${a.level} · ${t(stageOf(a.level))}<br>❤️ ${a.lives}/${MAX_LIVES}`}</div>`;
   return b;
 }
 

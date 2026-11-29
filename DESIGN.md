@@ -41,7 +41,7 @@ Every animal gets its own unique attacks.
 - If you don't eat or drink for too long, **you die**.
 - **Herbivores** (plant eaters) eat grass, leaves and fruit.
 - **Carnivores** (meat eaters) must defeat other animals to eat.
-- **Die 5 times → Game Over.** You go back to Level 1 and start again as a baby.
+- **Die 10 times → Game Over.** You go back to Level 1 and start again as a baby.
 
 ## 4. Worlds (Maps)
 
