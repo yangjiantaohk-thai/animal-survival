@@ -180,3 +180,7 @@ button.wide.gray { background: #8a8270; }
 #emoteBtn { position: absolute; right: calc(16px + env(safe-area-inset-right)); bottom: calc(210px + env(safe-area-inset-bottom)); width: 50px; height: 50px; border-radius: 50%; background: rgba(80,40,140,.65); border: 2px solid rgba(255,255,255,.5); font-size: 22px; pointer-events: auto; }
 #emotes { position: absolute; right: calc(76px + env(safe-area-inset-right)); bottom: calc(200px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, auto); gap: 6px; pointer-events: auto; }
 #emotes button { background: rgba(255,255,255,.92); color: #222; padding: 8px 12px; border-radius: 16px; font-weight: 700; font-size: 14px; }
+
+#foodHint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom)); background: rgba(15,25,18,.6); padding: 6px 16px; border-radius: 20px; font-size: 18px; font-weight: 700; display: flex; gap: 8px; align-items: center; animation: hintPulse 1.2s infinite alternate; }
+#foodArrow { display: inline-block; color: #ffe082; font-size: 22px; }
+@keyframes hintPulse { to { background: rgba(60,110,40,.75); } }

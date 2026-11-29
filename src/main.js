@@ -870,6 +870,11 @@ function drawMap(ctx, size, cx, cz, span, labels) {
       ctx.fillText(nameOf(zn), x, y + 18);
     }
   }
+  ctx.font = `${Math.round(size / 13)}px sans-serif`;
+  for (const f of waterSpot ? [...foodSpots, waterSpot] : foodSpots) {
+    const fx2 = (f.x - ox) * k, fz2 = (f.z - oz) * k;
+    if (fx2 > 0 && fz2 > 0 && fx2 < size && fz2 < size) ctx.fillText(FOOD_ICON[f.kind][0], fx2, fz2);
+  }
   for (const p of peers.values()) {
     if (p.away || !p.m) continue;
     const px = (p.x - ox) * k, pz = (p.z - oz) * k;
@@ -1229,6 +1234,126 @@ function sendEmote(k) {
   $('emotes').classList.add('hidden');
 }
 
+
+// ================= food & water markers =================
+// Glowing icons float over the nearest food this animal can eat (berries, water weeds,
+// meat) and over the nearest drinking spot. When hungry or thirsty an arrow points the way.
+const iconTex = {};
+function iconTexture(emoji, glow) {
+  if (iconTex[emoji]) return iconTex[emoji];
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 10, 64, 64, 62);
+  g.addColorStop(0, glow); g.addColorStop(0.55, glow.replace(/[\d.]+\)$/, '0.35)')); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  x.font = '64px "Apple Color Emoji","Segoe UI Emoji",sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(emoji, 64, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return (iconTex[emoji] = t);
+}
+const FOOD_ICON = { berry: ['🍓', 'rgba(255,120,140,.9)'], weed: ['🌿', 'rgba(120,255,140,.9)'], meat: ['🍖', 'rgba(255,170,90,.9)'], water: ['💧', 'rgba(110,190,255,.9)'] };
+const markers = [];
+for (let i = 0; i < 9; i++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, depthWrite: false, transparent: true }));
+  sp.renderOrder = 4;
+  sp.visible = false;
+  scene.add(sp);
+  markers.push(sp);
+}
+let foodSpots = [];   // [{x,y,z,kind,d}]
+let waterSpot = null;
+let foodT = 0, waterT = 0;
+
+function findShore() {
+  // nearest point where the ground meets the water
+  for (let r = 3; r <= 90; r += 3) {
+    const n = Math.max(12, Math.round(r * 1.2));
+    let best = null, bd = 1e9;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const x = P.x + Math.cos(a) * r, z = P.z + Math.sin(a) * r;
+      if (heightAt(x, z) < -0.3) {
+        // walk back toward the player until we reach dry land
+        let sx = x, sz = z;
+        for (let k = 0; k < 12 && heightAt(sx, sz) < 0.05; k++) { sx -= Math.cos(a) * 0.5; sz -= Math.sin(a) * 0.5; }
+        const d = Math.hypot(sx - P.x, sz - P.z);
+        if (d < bd) { bd = d; best = { x: sx, z: sz, y: Math.max(0, heightAt(sx, sz)), kind: 'water', d }; }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+function updateFood(dt) {
+  if (!P.sp || !P.alive) { markers.forEach((m) => (m.visible = false)); $('foodHint').classList.add('hidden'); return; }
+  foodT -= dt; waterT -= dt;
+  if (foodT <= 0) {
+    foodT = 0.35;
+    const s = P.s, list = [];
+    const near = (arr, kind, maxD, yOf) => {
+      for (const f of arr) {
+        const d = Math.hypot(f.x - P.x, f.z - P.z);
+        if (d < maxD) list.push({ x: f.x, z: f.z, y: yOf(f), kind, d });
+      }
+    };
+    if (s.diet === 'meat') {
+      near(npcs.filter((n) => n.dead && n.meat > 0), 'meat', 80, (n) => n.y + 0.3);
+    } else if (s.type === 'sky') {
+      near(world.bushes, 'berry', 70, (b) => heightAt(b.x, b.z) + 0.9);
+    } else if (s.type === 'water') {
+      near(world.plants, 'weed', 45, (p) => p.y + 1.2);
+    }
+    list.sort((a, b) => a.d - b.d);
+    // keep spots apart so the icons don't pile up
+    foodSpots = [];
+    for (const f of list) {
+      if (foodSpots.length >= 6) break;
+      if (foodSpots.every((g) => Math.hypot(g.x - f.x, g.z - f.z) > 4)) foodSpots.push(f);
+    }
+  }
+  if (waterT <= 0) {
+    waterT = 1.2;
+    waterSpot = P.s.type === 'water' ? null : findShore();
+  }
+  const all = waterSpot ? [...foodSpots, waterSpot] : foodSpots;
+  markers.forEach((m, i) => {
+    const f = all[i];
+    m.visible = !!f && (mode === 'play' || mode === 'menu');
+    if (!f) return;
+    const [emoji, glow] = FOOD_ICON[f.kind];
+    if (m.material.map !== iconTexture(emoji, glow)) { m.material.map = iconTexture(emoji, glow); m.material.needsUpdate = true; }
+    const dist = Math.hypot(f.x - P.x, f.z - P.z);
+    const size = clamp(1.4 + dist * 0.05, 1.4, 4); // stays readable far away
+    const pulse = 1 + Math.sin(time * 4 + i) * 0.08;
+    m.scale.set(size * pulse, size * pulse, 1);
+    m.position.set(f.x, f.y + 0.6 + Math.sin(time * 2 + i) * 0.15 + size * 0.3, f.z);
+    m.material.opacity = dist < 2.5 ? 0.45 : 1;
+  });
+
+  // arrow to the nearest food / water when getting low
+  const grazer = P.s.type === 'land' && P.s.diet === 'plant';
+  const hungry = P.hunger < 45 && (foodSpots.length > 0 || grazer);
+  const thirsty = P.thirst < 45 && !!waterSpot;
+  const target = thirsty && (!hungry || P.thirst < P.hunger) ? waterSpot : hungry ? (foodSpots[0] || 'grass') : null;
+  const hint = $('foodHint');
+  hint.classList.toggle('hidden', !target || mode !== 'play' || (target !== 'grass' && target.d < 3));
+  if (target === 'grass') {
+    $('foodArrow').style.display = 'none';
+    $('foodIcon').textContent = '🌿';
+    $('foodDist').textContent = t('eatGrassHere');
+  } else if (target) {
+    $('foodArrow').style.display = '';
+    const rel = Math.atan2(target.x - P.x, target.z - P.z) - camYaw;
+    $('foodArrow').style.transform = `rotate(${-rel}rad)`;
+    $('foodIcon').textContent = FOOD_ICON[target.kind][0];
+    $('foodDist').textContent = `${Math.round(Math.hypot(target.x - P.x, target.z - P.z))} m`;
+  }
+}
+
 // ================= tutorial =================
 const tut = { steps: [], i: 0, moved: 0, looked: 0, landT: 0 };
 function startTutorial() {
@@ -1576,6 +1701,7 @@ function loop() {
   }
   netTick(dt);
   updatePeers(dt);
+  updateFood(dt);
   updateCamera(dt);
   updateFloaters(dt);
   renderer.render(scene, camera);

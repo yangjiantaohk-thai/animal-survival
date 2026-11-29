@@ -53,6 +53,11 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - How it works: no server of our own and no accounts. Positions go through a free public MQTT relay (EMQX, with HiveMQ and Mosquitto as backups) on a private topic named by the room code. Only the nickname, animal, position and simple actions are sent.
 - Limits: each player still sees their own wild animals (they are not shared yet); the free relay has no guarantee of uptime.
 
+**Update 3.1: easier to find food**
+- Glowing icons float over the nearest food your animal can eat (🍓 berries for birds, 🌿 water weeds for fish, 🍖 meat for meat eaters) and over the nearest place to drink (💧). They get bigger with distance so you can see them from far away.
+- The same icons show on the minimap.
+- When hunger or thirst gets low, an arrow at the bottom points to the nearest food or water with the distance. Grass eaters are reminded that grass is food.
+
 ## Coming next
 
 - Shared wild animals between friends; more ideas from the feedback form
