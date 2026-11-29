@@ -39,6 +39,12 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - Meat eaters hunt: defeat an animal, then eat from it. Plant eaters eat grass, berries or water weeds.
 - Sound, made in the browser: wind, rain, birds and underwater ambience; footsteps, wing flaps, splashes, attacks and hits; coin, level-up, discovery and home jingles; animal calls (howls, roars, screeches, trumpets). Mute button in the menu and on the start screen.
 
+**Update 2.2 (after the first play test)**
+- More realistic animals: fur / feather / scale / hide textures, darker backs and lighter bellies, one smooth body shape, jointed legs with knees and hocks, hooves and paws, feathered wings and fanned tails, fish that bend as they swim, glossy eyes, proper big-cat faces. Animations: walking and galloping gaits, breathing, ear flicks, head turns, tail sway, wing gliding.
+- Harder start: hunger and thirst fall faster, each bite or sip fills less, slower healing, babies are weaker, more XP per level, prey notices you sooner and runs faster, meat eaters fight back harder and chase further, stamina runs out faster, falling from high up hurts, and land animals can drown in deep water. Wild animals still never attack first.
+- 💬 Ideas & feedback form (start screen and menu): she writes ideas and sends them to Dad via WeChat.
+- `viewer.html` (dev only): shows every animal side by side for checking models.
+
 ## Coming next
 
 - Version 3: online play with friends (attacking each other is optional)

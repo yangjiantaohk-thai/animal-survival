@@ -127,8 +127,9 @@ const input = { jx: 0, jy: 0, up: false, down: false, sprint: false, keys: {} };
 
 const stageOf = (lv) => (lv <= 2 ? 'baby' : lv <= 5 ? 'young' : 'adult');
 const scaleOf = (lv) => (lv <= 2 ? 0.55 : lv <= 5 ? 0.78 : 1);
-const xpNeed = (lv) => 40 + lv * 30;
-const levelMult = () => 1 + 0.15 * (animalSave(P.sp).level - 1);
+const xpNeed = (lv) => 60 + lv * 45;
+// babies are weaker; strength grows with level and stage
+const levelMult = () => { const lv = animalSave(P.sp).level; return (1 + 0.12 * (lv - 1)) * (lv <= 2 ? 0.7 : lv <= 5 ? 0.85 : 1); };
 const homeOf = () => HOMES[P.s.type];
 
 const CALLS = {
@@ -278,8 +279,8 @@ function updateNpc(n, dt) {
   const playing = mode === 'play' && P.alive;
   // plant eaters run away when you come close (or always, if you hurt them)
   const scary = P.s && (P.s.diet === 'meat' || P.s.radius > s.radius * 1.5);
-  if (s.ai === 'flee' && playing && dist < 35 && (n.provoked > 0 || dist < (scary ? 14 : 8))) { behaviour = 'flee'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.6) * 0.85; }
-  else if (s.ai === 'defend' && n.provoked > 0 && playing && playerReachableBy(s) && dist < 45) { behaviour = 'chase'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.5) * 0.7; }
+  if (s.ai === 'flee' && playing && dist < 35 && (n.provoked > 0 || dist < (scary ? 20 : 13))) { behaviour = 'flee'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.6) * 0.95; }
+  else if (s.ai === 'defend' && n.provoked > 0 && playing && playerReachableBy(s) && dist < 60) { behaviour = 'chase'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.5) * 0.85; }
 
   let tx, tz;
   if (behaviour === 'chase') { tx = P.x; tz = P.z; }
@@ -326,7 +327,7 @@ function updateNpc(n, dt) {
   if (behaviour === 'chase' && dist3 < reach + 0.4 && n.atkCd <= 0) {
     n.atkCd = 1.3;
     n.lungeT = 0.3;
-    damagePlayer(s.atk);
+    damagePlayer(s.atk * 1.25);
   }
 
   if (!far) {
@@ -517,11 +518,11 @@ function doAct() {
   const e = canEat(), d = canDrink();
   if (!e && !d) return;
   const drink = d && (!e || P.thirst < P.hunger);
-  P.eatT = 0.9;
-  if (drink) { P.thirst = Math.min(100, P.thirst + 30); sfx('drink'); tutEvent('drink'); }
+  P.eatT = 1.4;
+  if (drink) { P.thirst = Math.min(100, P.thirst + 22); sfx('drink'); tutEvent('drink'); }
   else {
     if (P.s.diet === 'meat') { const c = nearCarcass(); if (c) c.meat -= 34; }
-    P.hunger = Math.min(100, P.hunger + (P.s.diet === 'meat' ? 35 : 25));
+    P.hunger = Math.min(100, P.hunger + (P.s.diet === 'meat' ? 30 : 18));
     sfx('eat');
     tutEvent('eat');
   }
@@ -612,13 +613,13 @@ function updatePlayer(dt) {
 
   if (s.type === 'land' && input.sprint && mag > 0.2 && P.stamina > 0 && !P.inWater) {
     speed = s.sprint * (0.8 + 0.2 * grow);
-    P.stamina -= 16 * dt;
+    P.stamina -= 22 * dt;
     usingStamina = true;
     tutEvent('special');
   }
   if (s.type === 'sky' && P.flying) {
     speed = s.flySpeed;
-    P.stamina -= 2.2 * dt;
+    P.stamina -= 3.2 * dt;
     usingStamina = true;
     if (P.stamina <= 0) { P.stamina = 0; P.flying = false; toast(t('tooTired')); setupButtons(); }
   }
@@ -627,7 +628,7 @@ function updatePlayer(dt) {
     if (!P.inWater) speed *= s.landTime > 30 ? 0.7 : 0.3;
   }
   if (s.type !== 'water' && P.inWater && !P.flying) speed *= 0.45;
-  if (!usingStamina) P.stamina = Math.min(100, P.stamina + 14 * dt);
+  if (!usingStamina) P.stamina = Math.min(100, P.stamina + 10 * dt);
   P.stamina = Math.max(0, P.stamina);
 
   if (P.dive) {
@@ -682,7 +683,21 @@ function updatePlayer(dt) {
     const floor = s.type !== 'water' && g < -0.4 ? -0.35 * P.scale : g;
     P.vy -= 30 * dt;
     P.y += P.vy * dt;
-    if (P.y <= floor) { P.y = floor; P.vy = 0; }
+    if (P.y <= floor) {
+      // falling from high up hurts (not into water)
+      if (P.vy < -15 && g > -0.4) damagePlayer((-P.vy - 15) * 3);
+      P.y = floor; P.vy = 0;
+    }
+    // land animals get tired swimming in deep water, then start drowning
+    if (s.type !== 'water' && g < -0.7) {
+      P.stamina = Math.max(0, P.stamina - 19 * dt); // cancels the normal recovery
+      usingStamina = true;
+      if (P.stamina <= 0) {
+        P.hp -= P.maxHp * 0.06 * dt;
+        if (P.warnT <= 0) { toast(t('drowning')); P.warnT = 4; }
+        if (P.hp <= 0) die();
+      }
+    }
     // footsteps
     P.stepD += P.speedNow * dt;
     if (P.stepD > 0.9 + P.scale * s.radius) { P.stepD = 0; if (!P.inWater) sfx('step', Math.min(1, 0.4 + s.radius)); }
@@ -690,22 +705,22 @@ function updatePlayer(dt) {
   if (P.inWater !== wasInWater && s.type !== 'water') sfx('splash', 0.6);
 
   // survival
-  P.hunger -= dt * 0.33;
+  P.hunger -= dt * 0.5;
   if (s.type === 'water') {
     if (P.inWater) P.thirst = Math.min(100, P.thirst + 25 * dt);
     else {
       P.thirst -= (100 / (s.landTime || 9)) * dt;
       if (P.warnT <= 0 && P.thirst < 60) { toast(t('outOfWater')); P.warnT = 6; }
     }
-  } else P.thirst -= dt * 0.42;
+  } else P.thirst -= dt * 0.6;
   P.hunger = Math.max(0, P.hunger);
   P.thirst = Math.max(0, P.thirst);
   if (P.hunger <= 0 || P.thirst <= 0) {
     P.hp -= (s.type === 'water' && !P.inWater ? 10 : 2) * dt;
     if (P.warnT <= 0) { toast(P.hunger <= 0 ? t('hungry') : t('thirsty')); P.warnT = 8; }
     if (P.hp <= 0) die();
-  } else if (P.hunger > 30 && P.thirst > 30) {
-    P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.008 * dt);
+  } else if (P.hunger > 50 && P.thirst > 50) {
+    P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.004 * dt);
   }
   const H = homeOf();
   if (Math.hypot(P.x - H.x, P.y - H.y, P.z - H.z) < H.r) {
