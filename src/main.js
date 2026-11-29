@@ -232,6 +232,7 @@ const VIEW_DIST = Math.min(innerWidth, innerHeight) < 500 ? 110 : 160;
 function spawnNpc(sp, at, nid) {
   const s = SPECIES[sp];
   if (!s) return null;
+  if (!at && s.farm && world.farm) { const pen = world.farm.pen; at = { x: pen.x + rand(-pen.w / 2 + 2, pen.w / 2 - 2), z: pen.z + rand(-pen.d / 2 + 2, pen.d / 2 - 2) }; }
   const spot = at || randomSpot(s, 40, sp);
   if (!spot) return null;
   const m = buildModel(sp);
@@ -244,6 +245,7 @@ function spawnNpc(sp, at, nid) {
     atkCd: 0, provoked: 0, hitT: 0, flashT: 0, lungeT: 0, dead: false, deadT: 0, meat: 0, v: 0, tutorial: false,
     nid: nid || `${net.id}.${npcSeq++}`, targetId: null,
   };
+  if (s.farm && world.farm) n.pen = world.farm.pen;
   n.ty = n.y;
   n.netX = n.x; n.netY = n.y; n.netZ = n.z; n.netYaw = n.yaw;
   npcs.push(n);
@@ -272,7 +274,15 @@ function populate() {
       }
     }
   }
+  // farm animals in the paddock
+  if (world.farm) {
+    const pen = world.farm.pen;
+    for (const [sp, k] of [['cow', 4], ['donkey', 2], ['alpaca', 3], ['whiteHorse', 2]]) {
+      for (let i = 0; i < k; i++) spawnNpc(sp, { x: pen.x + rand(-pen.w / 2 + 2, pen.w / 2 - 2), z: pen.z + rand(-pen.d / 2 + 2, pen.d / 2 - 2) });
+    }
+  }
 }
+const inPen = (pen, x, z, m = 1) => Math.abs(x - pen.x) < pen.w / 2 - m && Math.abs(z - pen.z) < pen.d / 2 - m;
 
 // ---------- who runs the wild animals
 // When friends are in the same world, the player with the smallest id runs (simulates) all
@@ -355,6 +365,7 @@ function updateNpc(n, dt, pls) {
       const cx = n.herd && !n.herd.dead ? n.herd.x : n.x, cz = n.herd && !n.herd.dead ? n.herd.z : n.z;
       for (let i = 0; i < 8; i++) {
         const x = cx + rand(-r, r), z = cz + rand(-r, r);
+        if (n.pen && !inPen(n.pen, x, z, 2)) continue;
         if (validFor(s, x, z)) { n.tx = x; n.tz = z; break; }
       }
       n.timer = rand(4, 10);
@@ -372,7 +383,7 @@ function updateNpc(n, dt, pls) {
   if (Math.hypot(ddx, ddz) > 0.2 && spd > 0 && !(behaviour === 'chase' && dist3 < reach)) {
     n.yaw = lerpAngle(n.yaw, Math.atan2(ddx, ddz), 1 - Math.exp(-6 * dt));
     const nx = n.x + Math.sin(n.yaw) * spd * dt, nz = n.z + Math.cos(n.yaw) * spd * dt;
-    if (validFor(s, nx, nz)) { n.x = nx; n.z = nz; moving = true; }
+    if (validFor(s, nx, nz) && (!n.pen || inPen(n.pen, nx, nz))) { n.x = nx; n.z = nz; moving = true; }
     else { n.timer = 0; n.yaw += 1.5; }
   }
   if (s.type === 'land' && !camFar) pushOutOfTrees(n, s.radius);
@@ -502,7 +513,7 @@ function applyNpcHit(n, dmg, by) {
   if (who) {
     const dx = n.x - who.x, dz = n.z - who.z, d = Math.hypot(dx, dz) || 1;
     const kx = n.x + (dx / d) * 0.8, kz = n.z + (dz / d) * 0.8;
-    if (validFor(n.s, kx, kz)) { n.x = kx; n.z = kz; }
+    if (validFor(n.s, kx, kz) && (!n.pen || inPen(n.pen, kx, kz))) { n.x = kx; n.z = kz; }
   }
   if (by !== net.id) { n.flashT = 0.15; flash(n.m, true); }
   if (n.hp <= 0) {

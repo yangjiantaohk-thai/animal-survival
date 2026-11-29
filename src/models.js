@@ -604,6 +604,16 @@ export const SPECIES = {
   elephant: { type: 'land', diet: 'plant', ai: 'flee', hp: 420, atk: 30, speed: 4.5, sprint: 10, radius: 2.0, eye: 3.2, price: 2200, coins: 50, xp: 100, emoji: '🐘', en: 'Elephant', zh: '大象', attack: 'stomp',
     build: () => Q({ color: 0x8e8b86, len: 1.6, girth: 1.2, legLen: 1.4, legR: 0.28, neckUp: 0.5, headFwd: 0.3, head: 0.75, snout: 0.25, tail: 'tuft', trunk: true, bigEars: true, tusks: true, skin: 'hide' }) },
 
+  // ---------------- FARM (live in the paddock at Sunny Farm)
+  cow: { type: 'land', diet: 'plant', ai: 'flee', farm: true, hp: 160, atk: 14, speed: 4, sprint: 10, radius: 1.1, eye: 1.5, price: 200, coins: 8, xp: 20, emoji: '🐄', en: 'Cow', zh: '奶牛', attack: 'headbutt',
+    build: () => Q({ color: 0xf2efe8, dark: 0x222222, len: 1.2, girth: 0.7, legLen: 0.8, legR: 0.13, neckUp: 0.4, headFwd: 0.35, head: 0.36, snout: 0.25, ears: 'round', horns: true, tail: 'tuft', hoof: 0x333333, spots: 0x1a1a1a, spotCount: 14, spotSize: 0.3 }) },
+  donkey: { type: 'land', diet: 'plant', ai: 'flee', farm: true, hp: 130, atk: 13, speed: 5, sprint: 12, radius: 0.8, eye: 1.6, price: 250, coins: 8, xp: 20, emoji: '🫏', en: 'Donkey', zh: '驴', attack: 'kick',
+    build: () => Q({ color: 0x8a8580, dark: 0x3a3632, len: 1.0, girth: 0.5, legLen: 0.95, legR: 0.1, neckUp: 1.1, headFwd: 0.45, head: 0.3, snout: 0.4, ears: 'long', tail: 'tuft', mane: true, hoof: 0x222222 }) },
+  alpaca: { type: 'land', diet: 'plant', ai: 'flee', farm: true, hp: 110, atk: 11, speed: 5, sprint: 12, radius: 0.7, eye: 2.0, price: 300, coins: 8, xp: 20, emoji: '🦙', en: 'Alpaca', zh: '羊驼', attack: 'kick',
+    build: () => Q({ color: 0xe8dcc4, len: 0.8, girth: 0.5, legLen: 0.9, legR: 0.09, neckUp: 2.5, headFwd: 0.3, head: 0.24, snout: 0.2, ears: 'pointy', tail: 'puff', shaggy: true, hoof: 0x333333 }) },
+  whiteHorse: { type: 'land', diet: 'plant', ai: 'flee', farm: true, hp: 130, atk: 13, speed: 6.5, sprint: 17, radius: 0.8, eye: 2.0, price: 800, coins: 10, xp: 24, emoji: '🐴', en: 'White Horse', zh: '白马', attack: 'kick',
+    build: () => Q({ color: 0xf4f2ec, dark: 0xdedad0, leg: 0xeae6dc, len: 1.25, girth: 0.6, legLen: 1.25, legR: 0.11, neckUp: 1.35, headFwd: 0.55, head: 0.3, snout: 0.42, ears: 'pointy', tail: 'hair', mane: true, hoof: 0x444444 }) },
+
   // ---------------- LAND (meat eaters)
   fox: { type: 'land', diet: 'meat', ai: 'defend', hp: 70, atk: 11, speed: 5.5, sprint: 14, radius: 0.45, eye: 0.7, price: 250, coins: 14, xp: 28, emoji: '🦊', en: 'Fox', zh: '狐狸', attack: 'bite',
     build: () => Q({ color: 0xd2691e, belly: 0xf5efe6, leg: 0x3a2418, len: 0.55, girth: 0.25, legLen: 0.36, legR: 0.05, neckUp: 0.75, headFwd: 0.14, head: 0.21, snout: 0.22, ears: 'pointy', tail: 'bushy', tailTip: 0xffffff, muzzle: 0xf5efe6 }) },

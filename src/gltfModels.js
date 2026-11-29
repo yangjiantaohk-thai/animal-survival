@@ -13,6 +13,10 @@ export const GLTF_MAP = {
   fox: { file: 'fox', length: 1.0 },
   arcticFox: { file: 'fox', length: 1.0, tint: [0xffffff, 0.85] },
   bison: { file: 'bull', length: 2.8, tint: [0x3a2414, 0.55] },
+  cow: { file: 'cow', length: 2.3 },
+  donkey: { file: 'donkey', length: 1.9 },
+  alpaca: { file: 'alpaca', length: 1.6 },
+  whiteHorse: { file: 'whitehorse', length: 2.3 },
 };
 
 const cache = {};

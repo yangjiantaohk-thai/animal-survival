@@ -70,6 +70,10 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - The horse, deer, reindeer, wolf, fox, arctic fox and bison now use real animated 3D models by Quaternius (CC0, from poly.pizza, see `public/models/CREDITS.md`) with proper walk, gallop, idle, eating, attack and death animations. Other animals still use the built-in shapes until free models are found for them.
 - Cow, donkey, alpaca and white horse models are included for the planned farm and stable.
 
+**Update 3.5: farm and landmarks (feedback: "more scenery and props, like a stable")**
+- 🌾 Sunny Farm in Golden Wind Plains: a stable with stalls and hay, a farmhouse, a turning windmill, a fenced paddock with a water trough, a dirt yard and hay bales. Cows, donkeys, alpacas and white horses (real models) live in the paddock and are also in the Animal Shop.
+- A landmark in every other world: ❄️ Igloo Village with a flickering campfire, 🌴 a stepped jungle temple with vines, ⛰️ a log cabin and lookout tower, 👑 golden castle ruins with towers, an arch and a throne. Each is a new place to discover.
+
 ## Coming next
 
 - More ideas from the feedback form

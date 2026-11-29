@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeNoise, mulberry32 } from './noise.js';
 import { BIOMES } from './biomes.js';
+import { buildFarm, buildLandmark } from './props.js';
 
 export const WORLD_SIZE = 500;
 export const WORLD_R = 232; // players and animals stay inside this radius
@@ -36,6 +37,9 @@ export function heightAt(x, z) {
   // flat, safe starting meadow
   const ds = Math.hypot(x, z);
   h = lerp(3, h, smooth((ds - 12) / 30));
+  // flat ground under buildings
+  const L = B.landmark;
+  if (L) { const d = Math.hypot(x - L.x, z - L.z); h = lerp(L.h, h, smooth((d - L.r * 0.75) / (L.r * 0.5))); }
 
   if (B.river) {
     const R = B.river;
@@ -114,6 +118,7 @@ export function buildWorld(scene) {
   const trees = [], bushes = [], plants = [];
   const nearAny = (x, z, list, d) => list.some((p) => Math.hypot(p.x - x, p.z - z) < d);
   const reserved = [{ x: 0, z: 0, d: 16 }, { ...sky, d: 9 }, { ...land, d: 11 }];
+  if (B.landmark) reserved.push({ x: B.landmark.x, z: B.landmark.z, d: B.landmark.r * 1.05 });
   const isReserved = (x, z) => reserved.some((p) => Math.hypot(p.x - x, p.z - z) < p.d);
 
   // ---------- terrain
@@ -444,6 +449,14 @@ export function buildWorld(scene) {
   rocks.receiveShadow = true;
   root.add(rocks);
 
+  // ---------- buildings
+  let farm = null, landmark = null;
+  if (B.landmark) {
+    const L = B.landmark, at = { x: L.x, z: L.z, h: L.h };
+    if (L.kind === 'farm') farm = buildFarm(root, at, heightAt, trees);
+    else landmark = buildLandmark(root, L.kind, at, trees);
+  }
+
   // ---------- weather (snow flakes or rain drops around the camera)
   let weather = null;
   if (B.weather) {
@@ -462,6 +475,8 @@ export function buildWorld(scene) {
   }
 
   function update(time, dt, cam) {
+    farm?.update(time);
+    landmark?.update(time);
     const p = wg.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = waterBase[i * 3], z = waterBase[i * 3 + 2];
@@ -484,5 +499,5 @@ export function buildWorld(scene) {
     }
   }
 
-  return { root, trees, bushes, plants, update };
+  return { root, trees, bushes, plants, update, farm };
 }

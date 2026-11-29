@@ -10,8 +10,10 @@ export const BIOMES = {
     sky: { top: [0.30, 0.55, 0.86], horizon: [0.77, 0.86, 0.93], fog: 0xc4dcec, fogNear: 70, fogFar: 260, sun: 0xfff0d0, sunI: 2.4, hemiSky: 0xdcecff, hemiGround: 0x4f5f33, hemiI: 1.15, exposure: 0.95, sunDir: [0.5, 0.7, 0.35] },
     water: 0x2b7a94,
     weather: null,
+    landmark: { kind: 'farm', x: 45, z: -40, r: 34, h: 3.5 },
     zones: [
       { id: 'meadow', x: 0, z: 0, r: 30, en: 'Sunny Meadow', zh: '阳光草地' },
+      { id: 'farm', x: 45, z: -40, r: 30, en: 'Sunny Farm', zh: '阳光农场' },
       { id: 'lake', x: 60, z: 40, r: 45, en: 'Blue Mirror Lake', zh: '蓝镜湖' },
       { id: 'oak', x: -60, z: -80, r: 35, en: 'Old Oak Woods', zh: '老橡树林' },
       { id: 'pond', x: -75, z: -25, r: 20, en: 'Frog Pond', zh: '青蛙池塘' },
@@ -37,8 +39,10 @@ export const BIOMES = {
     sky: { top: [0.45, 0.6, 0.8], horizon: [0.86, 0.9, 0.95], fog: 0xdfe7ef, fogNear: 40, fogFar: 200, sun: 0xffffff, sunI: 1.8, hemiSky: 0xeaf2ff, hemiGround: 0x8a96a8, hemiI: 1.4, exposure: 0.85, sunDir: [0.3, 0.45, 0.6] },
     water: 0x3d7f9e,
     weather: 'snow',
+    landmark: { kind: 'snow', x: 60, z: -70, r: 16, h: 3 },
     zones: [
       { id: 'camp', x: 0, z: 0, r: 30, en: 'Quiet Snowfield', zh: '静雪原' },
+      { id: 'igloo', x: 60, z: -70, r: 18, en: 'Igloo Village', zh: '冰屋村' },
       { id: 'lake', x: -50, z: 50, r: 55, en: 'Frozen Mirror Lake', zh: '冰镜湖' },
       { id: 'pines', x: 90, z: 90, r: 45, en: 'Whispering Pines', zh: '低语松林' },
       { id: 'bear', x: -140, z: -120, r: 50, en: 'Polar Bear Point', zh: '北极熊角' },
@@ -62,6 +66,7 @@ export const BIOMES = {
     sky: { top: [0.38, 0.55, 0.62], horizon: [0.72, 0.8, 0.78], fog: 0xa9bfb4, fogNear: 25, fogFar: 160, sun: 0xfff6dc, sunI: 1.9, hemiSky: 0xd8f0e0, hemiGround: 0x30401f, hemiI: 1.1, exposure: 0.95, sunDir: [0.2, 0.85, 0.3] },
     water: 0x3e6b4f,
     weather: 'rain',
+    landmark: { kind: 'rainforest', x: -150, z: 140, r: 14, h: 6 },
     zones: [
       { id: 'clearing', x: 0, z: 0, r: 25, en: 'Sunny Clearing', zh: '阳光空地' },
       { id: 'river', x: -70, z: 0, r: 40, en: 'Crocodile River', zh: '鳄鱼河' },
@@ -86,8 +91,10 @@ export const BIOMES = {
     sky: { top: [0.22, 0.45, 0.85], horizon: [0.75, 0.84, 0.94], fog: 0xbfd2e6, fogNear: 90, fogFar: 320, sun: 0xfff4e0, sunI: 2.6, hemiSky: 0xdcecff, hemiGround: 0x555a48, hemiI: 1.05, exposure: 0.95, sunDir: [0.6, 0.6, 0.2] },
     water: 0x2f6f9c,
     weather: null,
+    landmark: { kind: 'mountain', x: -22, z: -20, r: 16, h: 3 },
     zones: [
       { id: 'base', x: 0, z: 0, r: 30, en: 'Base Camp Meadow', zh: '营地草甸' },
+      { id: 'cabin', x: -22, z: -20, r: 14, en: 'Ranger Cabin', zh: '护林小屋' },
       { id: 'tarn', x: 50, z: -50, r: 32, en: 'Sky Mirror Tarn', zh: '天镜湖' },
       { id: 'goat', x: -100, z: 60, r: 45, en: 'Goat Cliffs', zh: '山羊崖' },
       { id: 'eagle', x: 140, z: 120, r: 50, en: "Eagle's Crown", zh: '鹰冠峰' },
@@ -110,6 +117,7 @@ export const BIOMES = {
     sky: { top: [0.35, 0.4, 0.75], horizon: [0.98, 0.78, 0.55], fog: 0xf0caa0, fogNear: 80, fogFar: 300, sun: 0xffd29a, sunI: 2.6, hemiSky: 0xffe2c0, hemiGround: 0x5a4a2a, hemiI: 1.1, exposure: 0.95, sunDir: [0.75, 0.25, 0.4] },
     water: 0x2a7f8f,
     weather: null,
+    landmark: { kind: 'super', x: -120, z: -170, r: 16, h: 3.5 },
     zones: [
       { id: 'gate', x: 0, z: 0, r: 30, en: 'Golden Gate', zh: '黄金之门' },
       { id: 'lake', x: -60, z: -40, r: 50, en: 'Legend Lake', zh: '传说之湖' },
@@ -117,7 +125,7 @@ export const BIOMES = {
       { id: 'giants', x: -130, z: 120, r: 50, en: 'Land of Giants', zh: '巨兽之地' },
       { id: 'tiger', x: 150, z: 160, r: 40, en: 'Tiger Grass', zh: '猛虎草海' },
       { id: 'oasis', x: 110, z: 90, r: 26, en: 'Dolphin Oasis', zh: '海豚绿洲' },
-      { id: 'sunset', x: -120, z: -170, r: 40, en: 'Sunset Throne', zh: '夕阳王座' },
+      { id: 'sunset', x: -120, z: -170, r: 40, en: 'Sunset Castle', zh: '夕阳城堡' },
     ],
     npcs: { lion: 5, tiger: 4, elephant: 5, rhino: 5, giraffe: 6, zebra: 8, eagle: 4, shark: 3, dolphin: 4, minnow: 10 },
     zonePref: { lion: 'lion', tiger: 'tiger', elephant: 'giants', giraffe: 'giants' },
