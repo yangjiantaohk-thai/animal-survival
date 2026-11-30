@@ -81,6 +81,7 @@ save.lastBiome = B.id;
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 const smallScreen = Math.min(innerWidth, innerHeight) < 500;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 renderer.setPixelRatio(Math.min(devicePixelRatio, smallScreen ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -652,6 +653,7 @@ function startGame(sp) {
   P.hp = P.maxHp; P.hunger = 85; P.thirst = 85; P.stamina = 100;
   adventure = world.farm ? adventures[sp] ?? null : null;
   adventure?.course.reset();
+  flightScenery?.clearCrossing();
   adventurePaused = false;
   const firstTarget = adventureActive() ? adventure.course.target : null;
   if (firstTarget) P.yaw = Math.atan2(firstTarget.x - P.x, firstTarget.z - P.z);
@@ -860,6 +862,7 @@ function attack() {
 
 function updatePlayer(dt) {
   const s = P.s, m = P.m;
+  const previousYaw = P.yaw;
   const a = animalSave(P.sp);
   P.sprinting = false;
   P.scale += (scaleOf(a.level) - P.scale) * Math.min(1, dt * 1.5);
@@ -1025,7 +1028,12 @@ function updatePlayer(dt) {
   m.root.scale.setScalar(P.scale);
   m.root.position.set(P.x, P.y, P.z);
   m.root.rotation.y = P.yaw;
-  m.root.rotation.z = 0;
+  if (P.sp === 'parrot' && P.flying && !P.dive && !reducedMotion.matches) {
+    const change = P.yaw - previousYaw;
+    const turn = Math.atan2(Math.sin(change), Math.cos(change)) / Math.max(dt, 0.001);
+    const bank = clamp(-turn * 0.085, -0.52, 0.52);
+    m.root.rotation.z += (bank - m.root.rotation.z) * (1 - Math.exp(-8 * dt));
+  } else m.root.rotation.z = 0;
   m.root.rotation.x = P.dive ? 0.7 : P.flying ? -v * 0.25 : 0;
   animate(m, {
     dt, v: P.speedNow, flying: P.flying || !!P.dive, diving: !!P.dive, swimming: s.type !== 'water' || P.inWater,
@@ -2120,9 +2128,9 @@ const farmRideFlag = textSprite('🏁', '#32674a', '#fff', 4);
 const farmPennants = createCoursePennants();
 farmRideMarker.add(farmRideStar, farmRideFlag, farmPennants.root);
 farmRideMarker.visible = false;
-const flightScenery = world.farm ? createFlightScenery() : null;
+const flightScenery = world.farm ? createFlightScenery(reducedMotion) : null;
 const swimScenery = world.farm ? createTreasureScenery(heightAt) : null;
-if (world.farm) scene.add(farmRideMarker, flightScenery.root, swimScenery.root);
+if (world.farm) scene.add(farmRideMarker, flightScenery.root, flightScenery.feedback, swimScenery.root);
 
 function adventureActive() {
   return !!adventure?.course.target && P.alive && !adventurePaused;
@@ -2167,7 +2175,9 @@ function renderAdventure() {
 function updateAdventure(dt, previous) {
   if (!adventureActive()) return;
   const { course, copy, flight, swim, reward } = adventure;
+  const crossedRing = flight && course.stage === 'course' ? course.target : null;
   const event = course.update(P, dt, previous);
+  if (event && crossedRing) flightScenery.markCrossing(crossedRing, time);
   if (event === 'star') {
     save.coins += 10;
     persist();
@@ -2185,7 +2195,7 @@ function updateAdventure(dt, previous) {
     if (event === 'record') persist();
     toast(t(event === 'record' ? 'farmRideRecord' : 'farmRideFinish', { s: course.elapsed.toFixed(1) }), 'discover');
     syncAdventureTutorial();
-  } else if (event) sfx(swim && event === 'gate' ? 'discover' : 'click');
+  } else if (event) sfx((swim || flight) && event === 'gate' ? 'discover' : 'click');
   if (event) renderAdventure();
 
   const target = course.target;
@@ -2233,6 +2243,7 @@ $('farmRideAction').addEventListener('click', () => {
   if (mode !== 'play' || !adventure || !P.alive) return;
   if (adventureActive()) {
     adventure.course.reset();
+    flightScenery?.clearCrossing();
     adventurePaused = true;
   } else {
     adventurePaused = false;
@@ -2677,6 +2688,7 @@ function loop() {
   updatePeers(dt);
   updateFood(dt);
   updateCamera(dt);
+  flightScenery?.updateCrossing(time, P.sp === 'parrot' && P.alive && !adventurePaused && mode === 'play');
   updateFloaters(dt);
   renderer.render(scene, camera);
 }

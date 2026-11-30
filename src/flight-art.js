@@ -19,7 +19,7 @@ function glintGeometry() {
   return new THREE.ShapeGeometry(sparkle);
 }
 
-export function createFlightScenery() {
+export function createFlightScenery(reducedMotion) {
   const root = new THREE.Group();
   root.visible = false;
   const targetRing = new THREE.Group();
@@ -57,6 +57,46 @@ export function createFlightScenery() {
   });
   const glints = Array.from({ length: 3 }, () => new THREE.Mesh(glintShape, glintMat));
   targetRing.add(...glints);
+
+  const feedback = new THREE.Group();
+  feedback.visible = false;
+  const flashMaterial = new THREE.MeshBasicMaterial({ color: 0xffec9b, transparent: true, depthWrite: false });
+  const passedRing = hoop(radius + 0.35, 0.13, flashMaterial);
+  const sparks = new THREE.InstancedMesh(glintShape, glintMat.clone(), 12);
+  sparks.frustumCulled = false;
+  const sparkPose = new THREE.Object3D();
+  feedback.add(passedRing, sparks);
+  let crossedAt = -Infinity;
+
+  function markCrossing(target, time) {
+    crossedAt = time;
+    feedback.position.set(target.x, target.y, target.z);
+    feedback.rotation.y = target.yaw;
+  }
+
+  function updateCrossing(time, playing) {
+    const elapsed = time - crossedAt;
+    feedback.visible = playing && elapsed < 0.70;
+    if (!feedback.visible) return;
+    const f = elapsed / 0.70;
+    const motion = !reducedMotion.matches;
+    passedRing.scale.setScalar(motion ? 1 + f * 0.16 : 1);
+    flashMaterial.opacity = (1 - f) * (motion ? 0.92 : 0.67);
+    sparks.visible = motion;
+    if (!motion) return;
+    sparks.material.opacity = (1 - f) * 0.80;
+    for (let i = 0; i < sparks.count; i++) {
+      const a = i * Math.PI * 2 / sparks.count;
+      const variation = 0.58 + 0.37 * Math.sin(i * 2.42) ** 2;
+      const spread = radius + 0.44 + f * variation * 2.52;
+      sparkPose.position.set(Math.cos(a) * spread, Math.sin(a) * spread + f * 0.55, Math.sin(i * 1.8) * f * 0.65);
+      sparkPose.rotation.z = a - Math.PI / 2;
+      sparkPose.scale.setScalar(variation * (0.63 - f * 0.34));
+      sparkPose.updateMatrix();
+      sparks.setMatrixAt(i, sparkPose.matrix);
+    }
+    sparks.instanceMatrix.needsUpdate = true;
+  }
 
   const beacon = new THREE.Group();
   const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.96), gold);
@@ -131,5 +171,5 @@ export function createFlightScenery() {
       glint.position.set(Math.cos(phase) * distance, Math.sin(phase) * distance, 0);
     }
   }
-  return { root, update };
+  return { root, update, feedback, markCrossing, updateCrossing, clearCrossing() { crossedAt = -Infinity; } };
 }
