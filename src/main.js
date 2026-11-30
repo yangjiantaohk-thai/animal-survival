@@ -4,7 +4,7 @@ import { BIOMES, BIOME_ORDER } from './biomes.js';
 import { SPECIES, SHOP_ORDER, buildModel, animate, flash } from './models.js';
 import { t, toggleLang, applyI18n, nameOf } from './i18n.js';
 import { setupFeedback, renderFeedback } from './feedback.js';
-import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode } from './net.js';
+import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode, isRoomCode, cleanNickname } from './net.js';
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { createAmbient } from './ambient.js';
 import { createGrass } from './grass.js';
@@ -1272,6 +1272,10 @@ try { room = JSON.parse(sessionStorage.getItem('as_room')); } catch { room = nul
 const saveRoom = () => (room ? sessionStorage.setItem('as_room', JSON.stringify(room)) : sessionStorage.removeItem('as_room'));
 const peers = net.peers;
 const EMOTES = ['e0', 'e1', 'e2', 'e3', 'e4', 'e5'];
+// Public relays cannot provide child-safe moderation. Keep communication to the
+// six preset quick-chat phrases until a private, authenticated service exists.
+const SAFE_MULTIPLAYER = true;
+const MAX_ROOM_PLAYERS = 8;
 
 function textSprite(text, bg = 'rgba(15,25,18,.6)', color = '#fff', w = 2.4) {
   const c = document.createElement('canvas');
@@ -1305,6 +1309,14 @@ function removePeer(p, announce) {
 }
 
 function onPeerState(m) {
+  if (!m || typeof m.id !== 'string' || typeof m.sp !== 'string' || typeof m.w !== 'string') return;
+  if (m.id.length > 32 || !SPECIES[m.sp] || !BIOMES[m.w]) return;
+  if (!peers.has(m.id) && peers.size >= MAX_ROOM_PLAYERS - 1) return;
+  m.n = cleanNickname(m.n) || t('friend');
+  for (const k of ['x', 'y', 'z', 'r']) {
+    m[k] = Number(m[k]);
+    if (!Number.isFinite(m[k]) || Math.abs(m[k]) > 5000) return;
+  }
   if (m.w !== B.id) { // friend is in another world
     const old = peers.get(m.id);
     if (old?.m) { scene.remove(old.m.root); scene.remove(old.tag); old.m = null; }
@@ -1353,8 +1365,8 @@ function onPeerEvent(m) {
   const p = peers.get(m.id);
   const name = p?.name || '?';
   if (m.t === 'leave') { if (p) removePeer(p, true); onVoiceEvent({ t: 'voice', on: false, id: m.id }); return; }
-  if (m.t === 'voice' || m.t === 'rtc') { onVoiceEvent(m); return; }
-  if (m.t === 'chat' && typeof m.text === 'string') {
+  if (!SAFE_MULTIPLAYER && (m.t === 'voice' || m.t === 'rtc')) { onVoiceEvent(m); return; }
+  if (!SAFE_MULTIPLAYER && m.t === 'chat' && typeof m.text === 'string') {
     const text = cleanChat(m.text);
     if (!text) return;
     addChatLine(name, text, false);
@@ -1500,7 +1512,7 @@ function openFriends() {
   renderFriends();
 }
 function needNick() {
-  const n = $('nickInput').value.trim().slice(0, 12);
+  const n = cleanNickname($('nickInput').value);
   if (!n) { toast(t('needNick')); $('nickInput').focus(); return null; }
   save.nick = n;
   persist();
@@ -1516,7 +1528,7 @@ function createRoom() {
 function joinByCode() {
   if (!needNick()) return;
   const code = cleanCode($('codeInput').value);
-  if (!/^[A-Z]+-\d{4}$/.test(code)) { toast(t('codeBad')); return; }
+  if (!isRoomCode(code)) { toast(t('codeBad')); return; }
   room = { code, host: false };
   saveRoom();
   joinRoom(code, () => renderFriends());
@@ -1549,7 +1561,7 @@ function updateNetBadge() {
   if (!b) return;
   b.classList.toggle('hidden', !room);
   $('emoteBtn').classList.toggle('hidden', !room);
-  $('chatBtn').classList.toggle('hidden', !room);
+  $('chatBtn').classList.toggle('hidden', !room || SAFE_MULTIPLAYER);
   updateVoiceUi();
   if (!room) return;
   const here = [...peers.values()].filter((p) => !p.away).length;
@@ -1733,8 +1745,9 @@ function sendChat() {
 
 // ---------- voice chat
 function updateVoiceUi() {
-  $('voiceBtn').classList.toggle('hidden', !room);
-  $('talkBtn').classList.toggle('hidden', !room || !voice.on);
+  if (SAFE_MULTIPLAYER && voice.on) stopVoice();
+  $('voiceBtn').classList.toggle('hidden', !room || SAFE_MULTIPLAYER);
+  $('talkBtn').classList.toggle('hidden', !room || !voice.on || SAFE_MULTIPLAYER);
   $('voiceBtn').textContent = voice.on ? `🔊 ${connectedCount()}` : '🎙️';
   $('voiceBtn').classList.toggle('on', voice.on);
   $('talkBtn').classList.toggle('pressed', voice.talking);

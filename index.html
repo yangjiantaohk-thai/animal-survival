@@ -134,7 +134,7 @@
       <div id="roomNone">
         <button id="createRoomBtn" class="wide" data-i18n="createRoom"></button>
         <p class="or" data-i18n="orJoin"></p>
-        <div class="joinRow"><input id="codeInput" placeholder="TIGER-1234" maxlength="12" autocomplete="off" /><button id="joinRoomBtn" data-i18n="join"></button></div>
+        <div class="joinRow"><input id="codeInput" placeholder="TIGER-123456" maxlength="12" autocomplete="off" /><button id="joinRoomBtn" data-i18n="join"></button></div>
       </div>
       <div id="roomIn" class="hidden">
         <p class="note" data-i18n="roomCode"></p>
@@ -161,6 +161,7 @@
       <h2 data-i18n="fbAbout"></h2>
       <div id="fbTags"></div>
       <textarea id="fbText" rows="5"></textarea>
+      <p class="note" data-i18n="fbPrivacy"></p>
       <button id="fbSend" class="wide" data-i18n="fbSend"></button>
       <p id="fbStatus" class="note"></p>
     </div>
@@ -218,8 +219,14 @@
     </div>
   </div>
 
-  <div id="loading" class="screen"><div class="loadingText">🐾 Loading…</div></div>
+  <div id="loading" class="screen" role="status" aria-live="polite">
+    <div class="loadingCard">
+      <div class="loadingText">🐾 Loading…</div>
+      <p id="loadingDetail"></p>
+      <button id="loadingRetry" class="wide hidden" type="button">Try again</button>
+    </div>
+  </div>
 
-  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="/src/boot.js"></script>
 </body>
 </html>
