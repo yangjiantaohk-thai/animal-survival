@@ -12,6 +12,7 @@ import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './cust
 import { newQuest, questText, createTreasures } from './quests.js';
 import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS } from './farm-ride.js';
 import { createFlightCourse, FLIGHT_RINGS, FLIGHT_RING_RADIUS, FLIGHT_START } from './flight-course.js';
+import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS, TREASURE_BEACON } from './fish-treasure.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople, play as playHuman } from './people.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
@@ -643,6 +644,7 @@ function startGame(sp) {
   adventurePaused = false;
   const firstTarget = adventureActive() ? adventure.course.target : null;
   if (firstTarget) P.yaw = Math.atan2(firstTarget.x - P.x, firstTarget.z - P.z);
+  if (firstTarget && adventure.swim) camPitch = 0.10;
   camYaw = P.yaw;
   for (const n of npcs) {
     if (!n.dead && Math.hypot(n.x - P.x, n.z - P.z) < 25) {
@@ -1139,10 +1141,10 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     if (fx2 > 0 && fz2 > 0 && fx2 < size && fz2 < size) ctx.fillText(FOOD_ICON[f.kind][0], fx2, fz2);
   }
   if (adventureActive()) {
-    const { course, flight } = adventure;
+    const { course, flight, swim } = adventure;
     const target = course.target;
     ctx.fillStyle = '#ffe082';
-    const icon = flight ? '⭕' : course.stage === 'star' ? '⭐' : '🏁';
+    const icon = swim ? '🦪' : flight ? '⭕' : course.stage === 'star' ? '⭐' : '🏁';
     ctx.fillText(icon, clamp((target.x - ox) * k, 10, size - 10), clamp((target.z - oz) * k, 10, size - 10));
   }
   for (const p of peers.values()) {
@@ -2035,6 +2037,7 @@ function updateTutorial(dt) {
 // ================= starter adventures =================
 const farmRideProgress = (save.farmRide ||= {});
 const flightProgress = (save.parrotFlight ||= {});
+const treasureProgress = (save.goldfishTreasure ||= {});
 const adventures = {
   horse: {
     species: 'horse', copy: 'farmRide', progress: farmRideProgress, course: createFarmRide(farmRideProgress),
@@ -2043,6 +2046,10 @@ const adventures = {
   parrot: {
     species: 'parrot', copy: 'flight', progress: flightProgress, course: createFlightCourse(flightProgress),
     gates: FLIGHT_RINGS.length, reward: 'flightGoggles', rewardLabel: 'flightGoggles', flight: true,
+  },
+  goldfish: {
+    species: 'goldfish', copy: 'swim', progress: treasureProgress, course: createTreasureSwim(treasureProgress),
+    gates: LAKE_PEARLS.length, reward: 'pearlCrown', rewardLabel: 'swimCrown', swim: true,
   },
 };
 let adventure = null;
@@ -2069,7 +2076,19 @@ const flightBeacon = new THREE.Mesh(
 );
 flightMarker.add(flightRing, flightBeacon);
 flightMarker.visible = false;
-if (world.farm) scene.add(farmRideMarker, flightMarker);
+const swimMarker = new THREE.Group();
+const swimPearl = new THREE.Mesh(
+  new THREE.SphereGeometry(0.55, 20, 12),
+  new THREE.MeshBasicMaterial({ color: 0xffefd9 }),
+);
+const swimHalo = new THREE.Mesh(
+  new THREE.TorusGeometry(1.15, 0.09, 8, 32),
+  new THREE.MeshBasicMaterial({ color: 0x73ffde }),
+);
+swimHalo.rotation.x = Math.PI / 2;
+swimMarker.add(swimPearl, swimHalo);
+swimMarker.visible = false;
+if (world.farm) scene.add(farmRideMarker, flightMarker, swimMarker);
 
 function adventureActive() {
   return !!adventure?.course.target && P.alive && !adventurePaused;
@@ -2091,8 +2110,9 @@ function renderAdventure() {
   const active = adventureActive();
   $('farmRide').classList.toggle('hidden', !available);
   $('quests').classList.toggle('farm-active', active);
-  farmRideMarker.visible = active && !adventure.flight;
+  farmRideMarker.visible = active && !adventure.flight && !adventure.swim;
   flightMarker.visible = active && adventure.flight;
+  swimMarker.visible = active && adventure.swim;
   if (!available) return;
   const { course, copy, gates, progress } = adventure;
   const stage = course.stage;
@@ -2109,7 +2129,7 @@ function renderAdventure() {
 
 function updateAdventure(dt, previous) {
   if (!adventureActive()) return;
-  const { course, copy, flight, reward } = adventure;
+  const { course, copy, flight, swim, reward } = adventure;
   const event = course.update(P, dt, previous);
   if (event === 'star') {
     save.coins += 10;
@@ -2128,7 +2148,7 @@ function updateAdventure(dt, previous) {
     if (event === 'record') persist();
     toast(t(event === 'record' ? 'farmRideRecord' : 'farmRideFinish', { s: course.elapsed.toFixed(1) }), 'discover');
     syncAdventureTutorial();
-  } else if (event) sfx('click');
+  } else if (event) sfx(swim && event === 'gate' ? 'discover' : 'click');
   if (event) renderAdventure();
 
   const target = course.target;
@@ -2144,11 +2164,21 @@ function updateAdventure(dt, previous) {
     else if (Math.abs(dy) > 1.5) parts.push(t(dy > 0 ? 'flightClimb' : 'flightDescend', { m: Math.round(Math.abs(dy)) }));
     else parts.push(t('flightLevel'));
   }
+  if (swim) {
+    const dy = target.y - P.y;
+    if (!P.inWater) parts.push(t('swimReturn'));
+    else if (Math.abs(dy) > DEPTH_TOLERANCE) parts.push(t(dy > 0 ? 'swimRise' : 'swimDive', { m: Math.abs(dy).toFixed(1) }));
+    else parts.push(t('swimLevel'));
+  }
   if (course.timed && course.stage === 'course') parts.push(t('adventureClock', { s: course.elapsed.toFixed(1) }));
   const details = parts.join(' · ');
   const detailsEl = $('farmRideDetails');
   if (detailsEl.textContent !== details) detailsEl.textContent = details;
-  if (flight) {
+  if (swim) {
+    swimMarker.position.set(x, target.y, z);
+    swimPearl.scale.setScalar(1 + Math.sin(time * 3) * 0.1);
+    swimPearl.material.color.setHex(target === TREASURE_BEACON ? 0x73ffde : 0xffefd9);
+  } else if (flight) {
     flightMarker.position.set(x, target.y, z);
     flightRing.visible = target !== FLIGHT_START;
     flightBeacon.visible = !flightRing.visible;

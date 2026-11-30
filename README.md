@@ -121,6 +121,10 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - Choose the parrot and Golden Wind Plains. Take off and fly to the golden beacon, then fly through three rings. The guide points you toward the next target and tells you when to climb or descend. Finishing the untimed first flight unlocks goggles in Customise.
 - Return to the beacon to race your own best time. The record is saved on this device.
 
+**Goldfish Treasure Trail**
+- Choose the goldfish and Golden Wind Plains. Find the green beacon in Blue Mirror Lake and collect three pearls at different depths. The first swim is untimed and unlocks a pearl crown in Customise.
+- Return to the beacon to start a timed swim. Your best time is saved on this device.
+
 ## Coming next
 
 - More ideas from the feedback form
