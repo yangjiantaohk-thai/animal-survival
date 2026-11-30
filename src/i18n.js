@@ -1,6 +1,9 @@
 // English / Chinese text.
 const D = {
   en: {
+    starterHorse: 'Race around the farm',
+    starterParrot: 'Fly through golden rings',
+    starterGoldfish: 'Find glowing pearls',
     farmRideTitle: '🐎 Pony Farm Adventure',
     farmRideStar: 'Move toward the glowing star to find the farm.',
     farmRideGate: 'Follow the flags around the windmill. {i}/{n} passed.',
@@ -135,6 +138,9 @@ const D = {
     claw: 'Claw', headbutt: 'Headbutt', stomp: 'Stomp',
   },
   zh: {
+    starterHorse: '绕着风车跑一圈',
+    starterParrot: '展翅穿过金环',
+    starterGoldfish: '潜水寻找发光珍珠',
     farmRideTitle: '🐎 小马的农场之旅',
     farmRideStar: '朝发光的星星走，去发现农场。',
     farmRideGate: '跟着旗子绕过风车，已通过 {i}/{n} 个路标。',

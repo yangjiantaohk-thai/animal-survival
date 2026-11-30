@@ -2270,6 +2270,23 @@ function animalCard(sp, extra) {
   return b;
 }
 
+const starterActions = { horse: 'starterHorse', parrot: 'starterParrot', goldfish: 'starterGoldfish' };
+
+function starterCard(sp) {
+  const animal = animalSave(sp);
+  const button = document.createElement('button');
+  button.className = 'card adventure-card';
+  button.dataset.species = sp;
+  button.innerHTML = `
+    <img class="adventure-card-picture" width="680" height="500" alt="" src="${import.meta.env.BASE_URL}adventures/${sp}.webp">
+    <span class="adventure-card-copy">
+      <span class="name">${nameOf(SPECIES[sp])}</span>
+      <span class="adventure-card-action">${t(starterActions[sp])}</span>
+      <span class="adventure-card-status">${t('lv')} ${animal.level} · ${t(stageOf(animal.level))} <span>❤️ ${animal.lives}/${MAX_LIVES}</span></span>
+    </span>`;
+  return button;
+}
+
 function renderStart() {
   const relaxed = save.playMode === 'relaxed';
   for (const option of $('playMode').querySelectorAll('input')) {
@@ -2278,8 +2295,10 @@ function renderStart() {
   $('playModeDetail').textContent = t(relaxed ? 'playModeRelaxedDetail' : 'playModeSurvivalDetail');
   const box = $('cards');
   box.innerHTML = '';
-  for (const sp of SHOP_ORDER.filter((k) => save.owned.includes(k))) {
-    const b = animalCard(sp);
+  const featured = Object.keys(starterActions);
+  const ordered = [...featured, ...SHOP_ORDER.filter((sp) => !featured.includes(sp))];
+  for (const sp of ordered.filter((k) => save.owned.includes(k))) {
+    const b = starterActions[sp] ? starterCard(sp) : animalCard(sp);
     b.addEventListener('click', () => {
       sfx('click');
       if (room && !room.host && net.room?.world) { travel(sp, net.room.world); return; }
