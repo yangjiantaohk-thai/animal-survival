@@ -13,6 +13,7 @@ import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommended
 import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS } from './farm-ride.js';
 import { createFlightCourse, FLIGHT_RINGS, FLIGHT_RING_RADIUS, FLIGHT_START } from './flight-course.js';
 import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS, TREASURE_BEACON } from './fish-treasure.js';
+import { MAX_LIVES, applyDeathPenalty, hungerAndThirstRate, isRelaxedExploration } from './survival-rules.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople, play as playHuman } from './people.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
@@ -44,7 +45,6 @@ if (!save.v) {
     if (a.tutorialDone) save.tutorialDone = true;
   }
 }
-const MAX_LIVES = 10;
 if (save.owned && !save.owned.includes('human')) save.owned.unshift('human');
 const animalSave = (sp) => {
   const a = (save.animals[sp] ||= { level: 1, xp: 0, lives: MAX_LIVES, homes: {}, worlds: ['grassland'] });
@@ -54,6 +54,7 @@ const animalSave = (sp) => {
   return a;
 };
 const persist = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+const relaxedExploration = () => isRelaxedExploration(save.playMode, !!room);
 // a new day: every animal gets all 10 lives back
 const today = new Date().toLocaleDateString('en-CA');
 let newDayLives = false;
@@ -722,6 +723,10 @@ function addXp(x) {
 
 function die() {
   if (!P.alive) return;
+  const species = P.sp;
+  const relaxed = relaxedExploration();
+  const a = animalSave(species);
+  const hasHome = !!a.homes[B.id];
   P.alive = false;
   adventure?.course.reset();
   renderAdventure();
@@ -729,14 +734,13 @@ function die() {
   if (P.rideSp) dismount();
   sfx('die');
   if (P.lastHitBy && time - P.lastHitAt < 3) sendEvent({ t: 'ko', to: P.lastHitBy });
-  const a = animalSave(P.sp);
-  a.lives--;
-  let over = false;
-  if (a.lives <= 0) { over = true; a.level = 1; a.xp = 0; a.lives = MAX_LIVES; }
+  const over = applyDeathPenalty(a, relaxed);
   persist();
   setTimeout(() => {
-    $('deadTitle').textContent = over ? t('gameOver') : t('youDied');
-    $('deadText').textContent = over ? t('gameOverText') : t('livesLeft', { n: a.lives });
+    if (P.sp !== species || P.alive) return;
+    $('deadTitle').textContent = t(relaxed ? 'relaxedDown' : over ? 'gameOver' : 'youDied');
+    if (relaxed) $('deadText').textContent = t(hasHome ? 'relaxedHome' : 'relaxedSpawn');
+    else $('deadText').textContent = over ? t('gameOverText') : t('livesLeft', { n: a.lives });
     mode = 'dead';
     showScreen('dead');
   }, 1200);
@@ -976,12 +980,13 @@ function updatePlayer(dt) {
   if (P.inWater !== wasInWater && s.type !== 'water') sfx('splash', 0.6);
 
   // survival
-  const survivalDt = guidedFirstAdventure() ? dt * 0.25 : dt;
+  const relaxed = relaxedExploration();
+  const survivalDt = dt * hungerAndThirstRate(relaxed, guidedFirstAdventure());
   P.hunger -= survivalDt * 0.5;
   if (s.type === 'water') {
     if (P.inWater) P.thirst = Math.min(100, P.thirst + 25 * dt);
     else {
-      P.thirst -= (100 / (s.landTime || 9)) * dt;
+      P.thirst -= (100 / (s.landTime || 9)) * dt * (relaxed ? 0.5 : 1);
       if (P.warnT <= 0 && P.thirst < 60) { toast(t('outOfWater')); P.warnT = 6; }
     }
   } else P.thirst -= survivalDt * 0.6;
@@ -1212,7 +1217,10 @@ function updateHud(force) {
   setBar('foodBar', P.hunger);
   setBar('waterBar', P.thirst);
   setBar('stamBar', P.stamina);
-  $('lives').textContent = '❤️'.repeat(a.lives) + '🖤'.repeat(Math.max(0, MAX_LIVES - a.lives));
+  const lives = $('lives');
+  const relaxed = relaxedExploration();
+  lives.classList.toggle('relaxed', relaxed);
+  lives.textContent = relaxed ? t('relaxedHud') : '❤️'.repeat(a.lives) + '🖤'.repeat(Math.max(0, MAX_LIVES - a.lives));
   $('coinNum').textContent = save.coins;
   if (P.sp === 'human') {
     const can = !!P.rideSp || !!nearMount();
@@ -2239,6 +2247,11 @@ function animalCard(sp, extra) {
 }
 
 function renderStart() {
+  const relaxed = save.playMode === 'relaxed';
+  for (const option of $('playMode').querySelectorAll('input')) {
+    option.checked = (option.value === 'relaxed') === relaxed;
+  }
+  $('playModeDetail').textContent = t(relaxed ? 'playModeRelaxedDetail' : 'playModeSurvivalDetail');
   const box = $('cards');
   box.innerHTML = '';
   for (const sp of SHOP_ORDER.filter((k) => save.owned.includes(k))) {
@@ -2456,6 +2469,11 @@ const toggleSound = () => {
 };
 
 $('menuBtn').addEventListener('click', () => { mode = 'menu'; showScreen('menu'); $('soundBtn2').textContent = `${isMuted() ? '🔇' : '🔊'} ${t('sound')}`; });
+$('playMode').addEventListener('change', (event) => {
+  save.playMode = event.target.value;
+  persist();
+  $('playModeDetail').textContent = t(save.playMode === 'relaxed' ? 'playModeRelaxedDetail' : 'playModeSurvivalDetail');
+});
 $('resumeBtn').addEventListener('click', () => { mode = 'play'; showScreen(null); });
 $('travelBtn').addEventListener('click', () => openWorlds(P.sp));
 $('changeBtn').addEventListener('click', goTitle);

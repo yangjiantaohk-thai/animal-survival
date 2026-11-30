@@ -35,6 +35,10 @@ button { font: inherit; color: inherit; border: none; cursor: pointer; touch-act
   position: absolute; left: 50%; transform: translateX(-50%); top: calc(8px + env(safe-area-inset-top));
   font-size: 15px; letter-spacing: 1px; text-shadow: 0 1px 3px rgba(0,0,0,.5);
 }
+#lives.relaxed {
+  padding: 3px 9px; border-radius: 12px; background: rgba(15,25,18,.55);
+  font-size: 12px; letter-spacing: normal; white-space: nowrap;
+}
 #topRight {
   position: absolute; right: calc(10px + env(safe-area-inset-right)); top: calc(10px + env(safe-area-inset-top));
   display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
@@ -117,6 +121,17 @@ button { font: inherit; color: inherit; border: none; cursor: pointer; touch-act
 .note { font-size: 13px; color: #6b6450; margin: 6px 0; }
 .coinsLine { font-size: 18px; margin: 10px 0 4px; }
 .langBtn { position: absolute; right: 14px; top: 14px; background: #2d5a27; color: #fff; padding: 6px 14px; border-radius: 16px; font-size: 14px; }
+#playMode { margin: 14px 0 0; padding: 6px 8px; min-width: 0; border: 1px solid #d8cfb4; border-radius: 13px; }
+#playMode legend { padding: 0 5px; font-size: 14px; font-weight: 700; }
+.playModeOptions { display: flex; gap: 8px; flex-wrap: wrap; }
+.playModeOptions label {
+  display: flex; align-items: center; justify-content: center; gap: 5px; flex: 1 1 112px;
+  min-height: 44px; padding: 4px 8px; border: 1px solid #d8cfb4; border-radius: 10px;
+  background: #fff; font-size: 14px; font-weight: 700; cursor: pointer; touch-action: manipulation;
+}
+.playModeOptions label:has(input:checked) { background: #e8f0df; border-color: #55744a; color: #243d22; }
+.playModeOptions input { margin: 0; accent-color: #2d5a27; }
+#playModeDetail { margin-bottom: 0; }
 #cards { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
 .card {
   flex: 1 1 170px; max-width: 200px; background: #fff; border-radius: 18px; padding: 14px 10px; border: 3px solid transparent;

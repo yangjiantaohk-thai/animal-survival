@@ -129,6 +129,10 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - The quest panel highlights one suggested goal and shows two optional goals. Recommendations favor your movement ability, low food or water, and a nearby undiscovered home.
 - Each world keeps separate task progress for land, sky, and water animals. Aquatic animals get swimming, feeding, and other water-friendly goals. Compatible older quests carry over with their progress.
 
+**Relaxed exploration**
+- Pick a solo play style before choosing an animal. Relaxed exploration slows hunger and thirst and lets you continue from your discovered home or the starting area without losing a life, level, or XP.
+- The choice is saved on the device. Friends’ rooms use the survival rules.
+
 ## Coming next
 
 - More ideas from the feedback form
