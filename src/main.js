@@ -7,6 +7,7 @@ import { setupFeedback, renderFeedback } from './feedback.js';
 import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode, isRoomCode, cleanNickname } from './net.js';
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { createAmbient } from './ambient.js';
+import { createUnderwaterLight } from './underwater-light.js';
 import { createGrass } from './grass.js';
 import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './custom.js';
 import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommendedQuest, createTreasures } from './quests.js';
@@ -88,7 +89,8 @@ renderer.toneMappingExposure = B.sky.exposure;
 
 const scene = new THREE.Scene();
 const SKY_FOG = new THREE.Color(B.sky.fog);
-const WATER_FOG = new THREE.Color(B.id === 'grassland' ? 0x2688a2 : 0x1f5f6e);
+const WATER_FOG = new THREE.Color(B.id === 'grassland' ? 0x329fb6 : 0x1f5f6e);
+const DEEP_LAKE_FOG = new THREE.Color(0x156383);
 scene.fog = new THREE.Fog(SKY_FOG.clone(), B.sky.fogNear, B.sky.fogFar);
 scene.background = SKY_FOG.clone();
 
@@ -123,6 +125,8 @@ const sky = storybookSky ? createStorybookSky(sunDir) : new THREE.Mesh(
 scene.add(sky);
 
 const world = buildWorld(scene, { smallScreen });
+const underwaterLight = storybookSky ? createUnderwaterLight(heightAt, sunDir, smallScreen) : null;
+if (underwaterLight) scene.add(underwaterLight.root);
 const ambient = createAmbient(scene, heightAt, B.id);
 const grass = createGrass(scene, heightAt, groundColorAt, { ...B, pen: world.farm?.pen });
 save.treasures ||= {};
@@ -1058,9 +1062,12 @@ function updateCamera(dt) {
   }
   const under = camera.position.y < 0.05 && heightAt(camera.position.x, camera.position.z) < 0;
   scene.fog.color.copy(under ? WATER_FOG : SKY_FOG);
+  const lakeDepth = under && underwaterLight ? THREE.MathUtils.smoothstep(-camera.position.y, 0.35, 6.5) : 0;
+  if (under && underwaterLight) scene.fog.color.lerp(DEEP_LAKE_FOG, lakeDepth);
   scene.background.copy(scene.fog.color);
-  scene.fog.near = under ? 1 : B.sky.fogNear;
-  scene.fog.far = under ? 38 : B.sky.fogFar;
+  scene.fog.near = under ? 1 - lakeDepth * 0.38 : B.sky.fogNear;
+  scene.fog.far = under ? 38 - lakeDepth * 11 : B.sky.fogFar;
+  underwaterLight?.update(under, time);
   sky.visible = !under;
   if (storybookSky) sky.material.uniforms.wind.value = (time * 0.00032) % 1;
 

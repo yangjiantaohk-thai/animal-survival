@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LAKE_PEARLS, TREASURE_BEACON } from './fish-treasure.js';
 import { mulberry32 } from './noise.js';
+import { reflectLakeLight } from './underwater-light.js';
 
 const pearlRoute = [TREASURE_BEACON, ...LAKE_PEARLS];
 
@@ -52,12 +53,13 @@ function stoneShape() {
   return geometry;
 }
 
-function plantStones(root, points, rnd) {
+function plantStones(root, points, rnd, clock) {
   const pose = new THREE.Object3D();
   const tint = new THREE.Color();
   const palette = [0xa9b7a8, 0xbcc9b4, 0xabbdb8, 0xbeb9ae, 0xd0c8ba];
-  const rocks = new THREE.InstancedMesh(stoneShape(),
-    new THREE.MeshStandardMaterial({ roughness: 0.91, vertexColors: true }), points.length);
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.91, vertexColors: true });
+  reflectLakeLight(material, clock);
+  const rocks = new THREE.InstancedMesh(stoneShape(), material, points.length);
   points.forEach(({ x, y, z, size }, i) => {
     pose.position.set(x, y + size * 0.10, z);
     pose.rotation.set((rnd() - 0.5) * 0.25, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.27);
@@ -186,7 +188,7 @@ export function detailBlueMirrorLake(root, heightAt, lake, clock, smallScreen) {
     }
   }
 
-  plantStones(root, stones, rnd);
+  plantStones(root, stones, rnd, clock);
   plantReeds(root, reeds, rnd, clock);
   plantWaterLilies(root, pads, rnd);
 }

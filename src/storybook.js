@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FARM_STAR, FARM_CHECKPOINTS } from './farm-ride.js';
 import { mulberry32 } from './noise.js';
 import { createTrailFlowers } from './trail-flowers.js';
+import { lakeCausticGLSL, reflectLakeLight } from './underwater-light.js';
 
 const trail = [{ x: 0, z: 4 }, FARM_STAR, ...FARM_CHECKPOINTS];
 const segments = trail.slice(1).map((end, index) => {
@@ -147,6 +148,7 @@ export function swayLakePlants(material, clock) {
       transformed.z += cos(currentPhase * 0.72) * position.y * position.y * 0.066;
     `);
   };
+  reflectLakeLight(material, clock);
 }
 
 // Sunlit patches on the meadow and moving caustics in the existing terrain pass.
@@ -165,6 +167,7 @@ export function storybookGroundLight(material, clock) {
       uniform vec4 roadLegs[${segments.length}];
       uniform float roadLengths[${segments.length}];
       varying vec3 vStoryGround;
+      ${lakeCausticGLSL}
       ${shader.fragmentShader}`.replace('#include <emissivemap_fragment>', `
       #include <emissivemap_fragment>
       if (vStoryGround.y > 1.2) {
@@ -193,12 +196,10 @@ export function storybookGroundLight(material, clock) {
           diffuseColor.rgb = mix(diffuseColor.rgb, sandyTracks, dirt * 0.78);
         }
       } else if (vStoryGround.y < 0.6) {
-        vec2 storyUV = vStoryGround.xz * 1.45;
-        float storyA = sin(storyUV.x + sin(storyUV.y * 0.79 - storyTime * 0.85) * 1.25 + storyTime * 0.32);
-        float storyB = sin(storyUV.y + cos(storyUV.x * 0.91 + storyTime * 0.65) * 1.2);
-        float storyLight = pow(max(1.0 - abs(storyA + storyB) * 0.5, 0.0), 4.0);
+        vec2 waves = lakeLightWaves(vStoryGround.xz, storyTime);
+        float storyLight = lakeLightStrength(waves);
         float storyFade = smoothstep(-11.0, -2.0, vStoryGround.y) * (1.0 - smoothstep(-0.4, 0.05, vStoryGround.y));
-        float storyShore = (1.0 - smoothstep(0.03, 0.46, abs(vStoryGround.y + 0.02))) * (0.25 + 0.25 * storyB);
+        float storyShore = (1.0 - smoothstep(0.03, 0.46, abs(vStoryGround.y + 0.02))) * (0.25 + 0.25 * waves.y);
         totalEmissiveRadiance += vec3(0.08, 0.30, 0.31) * storyLight * storyFade + vec3(0.22, 0.24, 0.16) * storyShore;
       }
     `);
