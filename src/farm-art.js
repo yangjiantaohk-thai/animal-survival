@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './noise.js';
+import { paintedClay, paintedPlaster, paintedSail } from './farm-materials.js';
 
 const material = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.84, ...options });
 const sunWood = material(0xa66a36);
@@ -47,38 +48,38 @@ function batchTrim(root, movable) {
   }
 }
 
-function glaze() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  const ground = ctx.createLinearGradient(0, 256, 0, 0);
-  ground.addColorStop(0, '#cbb196');
-  ground.addColorStop(0.42, '#f7dfb7');
-  ground.addColorStop(1, '#fff1d4');
-  ctx.fillStyle = ground;
-  ctx.fillRect(0, 0, 256, 256);
-  const rnd = mulberry32(139752);
-  for (let i = 0; i < 400; i++) {
-    const x = rnd() * 256, y = rnd() * 256, radius = 4 + rnd() * 19;
-    ctx.fillStyle = i % 2 ? 'rgba(255,252,222,.09)' : 'rgba(158,109,74,.055)';
-    ctx.beginPath();
-    ctx.ellipse(x, y, radius, radius * 0.44, -0.23, 0, Math.PI * 2);
-    ctx.fill();
+function sailGeometry() {
+  const geometry = new THREE.PlaneGeometry(1, 1, 10, 24);
+  const positions = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < positions.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i);
+    const width = 1.51 + 0.25 * Math.sin(v * Math.PI) - 0.54 * v ** 2;
+    const mast = 0.054 + 0.048 * Math.sin(v * Math.PI * 1.25);
+    const billow = Math.sin(Math.PI * u) * Math.sin(Math.PI * v);
+    positions.setXYZ(i,
+      mast + u * width,
+      1.16 + 4.19 * v + 0.17 * Math.sin(u * Math.PI * 0.8) * (1 - v),
+      0.043 + 0.25 * billow + 0.043 * billow * Math.sin(5.5 * u + 8.7 * v));
   }
-  ctx.strokeStyle = 'rgba(175,130,94,.29)';
-  ctx.lineWidth = 1.1;
-  for (let row = 0; row < 4; row++) {
-    const y = 225 + row * 9;
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
-    for (let col = -1; col < 13; col++) {
-      const x = col * 22 + (row % 2 ? 11 : 0);
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 9); ctx.stroke();
-    }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function curvedTile(length, width) {
+  const geometry = new THREE.PlaneGeometry(length, width, 3, 7).rotateX(-Math.PI / 2);
+  const positions = geometry.attributes.position;
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i), z = positions.getZ(i);
+    const cross = Math.max(0, Math.cos(Math.PI * z / width));
+    positions.setY(i, 0.075 * cross ** 1.5 + 0.065 * (x / length + 0.5) ** 3);
   }
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-  return material(0xfff4df, { map });
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+export function farmWallMaterial() {
+  return material(0xffffff, { map: paintedPlaster(false) });
 }
 
 function arches(parent, width, height, depth, frame, fill, x, y, z, rotation = 0) {
@@ -109,11 +110,20 @@ export function makeStorybookWindmill(parent) {
   const turn = (rings, mat, segments = 36) =>
     mount(mill, new THREE.LatheGeometry(rings.map(([r, h]) => new THREE.Vector2(r, h)), segments), mat);
   turn([[0, 0], [2.33, 0], [2.52, 0.15], [2.52, 0.47], [2.4, 0.63], [2.32, 1.12],
-    [1.97, 5.67], [1.74, 8.48], [1.68, 8.91], [0, 8.91]], glaze());
+    [1.97, 5.67], [1.74, 8.48], [1.68, 8.91], [0, 8.91]], material(0xffffff, { map: paintedPlaster(true) }));
   const trim = material(0xcd9a62);
   turn([[2.33, 0.65], [2.47, 0.65], [2.46, 0.78], [2.35, 0.87], [2.29, 0.87]], trim);
   turn([[1.65, 8.62], [1.94, 8.62], [1.98, 8.75], [1.97, 8.94], [1.67, 9.03]], sunWood);
-  const roof = material(0xb75b43);
+  const paintedRoof = paintedClay();
+  paintedRoof.wrapS = paintedRoof.wrapT = THREE.RepeatWrapping;
+  paintedRoof.repeat.set(14, 6);
+  const roof = material(0xe99467, { map: paintedRoof });
+  turn([[1.80, 6.31], [1.95, 6.31], [1.94, 6.44], [1.80, 6.44]], sunWood);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + 0.21;
+    const trim = beam(mill, 0.15, 2.13, 0.14, sunWood, 1.81 * Math.sin(a), 7.49, 1.81 * Math.cos(a));
+    trim.rotation.set(-0.084, a, 0, 'YXZ');
+  }
   const roofLip = material(0xc87552);
   turn([[0, 8.96], [2.04, 8.96], [2.16, 9.08], [2.02, 9.26], [1.57, 9.83], [0.9, 10.73],
     [0.45, 11.31], [0.21, 11.46], [0.11, 11.56], [0, 11.59]], roof);
@@ -139,22 +149,16 @@ export function makeStorybookWindmill(parent) {
   axle.rotation.x = Math.PI / 2;
   mount(rotor, new THREE.SphereGeometry(0.43, 16, 10), sunWood, 0, 0, 0.18).scale.z = 0.55;
   mount(rotor, new THREE.SphereGeometry(0.16, 12, 8), trim, 0, 0, 0.39);
-  const sail = new THREE.Shape();
-  sail.moveTo(0.06, 1.15);
-  sail.quadraticCurveTo(1.0, 1.04, 1.52, 1.32);
-  sail.quadraticCurveTo(1.62, 3.15, 0.94, 5.25);
-  sail.quadraticCurveTo(0.45, 5.38, 0.02, 5.35);
-  sail.quadraticCurveTo(0.12, 2.9, 0.06, 1.15);
-  const canvas = new THREE.ExtrudeGeometry(sail, { depth: 0.045, bevelEnabled: true, bevelSize: 0.055, bevelThickness: 0.034, bevelSegments: 2, steps: 1 });
-  const seam = material(0xf0c789);
+  const canvas = sailGeometry();
+  const linen = material(0xffffff, { map: paintedSail(), side: THREE.DoubleSide, roughness: 0.92 });
   for (let i = 0; i < 4; i++) {
     const arm = new THREE.Group();
     arm.rotation.z = i * Math.PI / 2;
     rotor.add(arm);
-    beam(arm, 0.19, 5.7, 0.13, sunWood, 0, 2.76, 0.09);
-    mount(arm, canvas, ivory, 0, 0, 0);
-    for (const [y, width] of [[1.30, 1.5], [2.18, 1.56], [3.12, 1.44], [4.16, 1.24], [5.24, 0.96]]) {
-      beam(arm, width, 0.065, 0.08, seam, width / 2, y, 0.074);
+    beam(arm, 0.19, 5.7, 0.16, sunWood, 0, 2.76, 0.062);
+    mount(arm, canvas, linen);
+    for (const [y, width] of [[1.32, 1.52], [2.25, 1.61], [3.26, 1.50], [4.24, 1.27], [5.19, 0.99]]) {
+      beam(arm, width, 0.065, 0.098, sunWood, width / 2, y, -0.018);
     }
   }
   batchTrim(mill, rotor);
@@ -163,21 +167,23 @@ export function makeStorybookWindmill(parent) {
 }
 
 export function finishFarmhouse(parent, width, depth, height) {
-  const terracotta = [0xa84b3c, 0xc56849, 0xc97850, 0xd3865e, 0xb65d41].map((hex) => new THREE.Color(hex));
-  const roofTile = new THREE.BoxGeometry(0.64, 0.122, 0.61);
-  const tiles = new THREE.InstancedMesh(roofTile, material(0xffffff), 2 * 9 * 15);
+  const terracotta = [0xbd573b, 0xdc8050, 0xc76b48, 0xe29463, 0xc35f40].map((hex) => new THREE.Color(hex));
+  const half = width / 2 + 0.4;
+  const angle = Math.atan(2.6 / half);
+  const spacing = (depth + 0.72) / 15;
+  const roofTile = curvedTile(Math.hypot(half, 2.6) / 9 * 1.24, spacing * 1.08);
+  const tiles = new THREE.InstancedMesh(roofTile,
+    material(0xffffff, { map: paintedClay(), side: THREE.DoubleSide }), 2 * 9 * 15);
   const pose = new THREE.Object3D();
   const rnd = mulberry32(97355);
   let count = 0;
-  const half = width / 2 + 0.4;
-  const angle = Math.atan(2.6 / half);
   for (const side of [-1, 1]) {
     for (let course = 0; course < 9; course++) {
       const x = (course + 0.5) * half / 9;
       for (let j = 0; j < 15; j++) {
-        const z = (j - 7) * (depth + 0.58) / 15 + (course % 2 ? 0.19 : 0);
-        pose.position.set(side * x, height + (1 - x / half) * 2.6 + 0.10, z);
-        pose.rotation.set(0, 0, -angle * side);
+        const z = (j - 7) * spacing + (course % 2 ? 0.12 : -0.07);
+        pose.position.set(side * x, height + (1 - x / half) * 2.6 + 0.095, z);
+        pose.rotation.set(0, side < 0 ? Math.PI : 0, -angle * side, 'ZYX');
         pose.updateMatrix();
         tiles.setMatrixAt(count, pose.matrix);
         tiles.setColorAt(count++, terracotta[Math.floor(rnd() * terracotta.length)]);
@@ -189,6 +195,15 @@ export function finishFarmhouse(parent, width, depth, height) {
   const ridge = mount(parent, new THREE.CylinderGeometry(0.16, 0.16, depth + 0.86, 10), material(0xbd694b), 0, height + 2.73, 0);
   ridge.rotation.x = Math.PI / 2;
   const face = depth / 2;
+  for (const side of [-1, 1]) {
+    const edge = beam(parent, Math.hypot(half, 2.6) + 0.13, 0.18, 0.24, sunWood,
+      side * half * 0.5, height + 1.30, face + 0.41);
+    edge.rotation.z = -side * angle;
+  }
+  const chimney = material(0xb27b62, { map: paintedPlaster(true) });
+  beam(parent, 0.69, 1.96, 0.68, chimney, 2.20, height + 1.57, -1.50);
+  beam(parent, 0.83, 0.14, 0.82, darkWood, 2.20, height + 2.48, -1.50);
+  beam(parent, 0.72, 0.18, 0.71, chimney, 2.20, height + 2.60, -1.50);
   const shutter = material(0x64847c);
   const windowFlowers = [material(0xea8e90), material(0xf8cd55)];
   arches(parent, 1.38, 2.35, 0.06, ivory, darkWood, 0, 0.03, face + 0.08);

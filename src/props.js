@@ -1,6 +1,6 @@
 // Buildings and landmarks: the farm with a stable, igloos, jungle temple, mountain cabin, castle ruins.
 import * as THREE from 'three';
-import { finishFarmhouse, makeStorybookWindmill } from './farm-art.js';
+import { farmWallMaterial, finishFarmhouse, makeStorybookWindmill } from './farm-art.js';
 
 function canvasTex(draw, rep = [1, 1]) {
   const c = document.createElement('canvas');
@@ -87,7 +87,7 @@ export function buildFarm(root, at, heightAt, colliders) {
   const g = new THREE.Group();
   g.position.set(at.x, at.h, at.z);
   root.add(g);
-  const wood = M.wood(0x9a4a2c), woodLight = M.wood(0xc49a6c), dark = M.plain(0x2a1d14), hay = M.plain(0xd9b55a, 1), white = M.plain(0xf1ece0);
+  const wood = M.wood(0x9a4a2c), woodLight = M.wood(0xc49a6c), dark = M.plain(0x2a1d14), hay = M.plain(0xd9b55a, 1);
 
   // stable: long building, open front with stalls
   {
@@ -115,11 +115,9 @@ export function buildFarm(root, at, heightAt, colliders) {
     h.position.set(14, 0, -10);
     g.add(h);
     const W = 8, D = 7, H = 3.4;
-    box(W, H, D, white, 0, H / 2, 0, h);
-    box(W + 0.2, 0.5, D + 0.2, M.stone(), 0, 0.25, 0, h);
+    box(W, H, D, farmWallMaterial(), 0, H / 2, 0, h);
     gable(W, D, 2.6, M.plain(0xb7664b), H, h);
     finishFarmhouse(h, W, D, H);
-    box(0.8, 2, 0.8, M.stone(0x9a7b6a), 2.2, H + 1.6, -1.5, h); // chimney
     wallColliders(colliders, at.x + 14, at.z - 10, W, D, 0, 0.8);
   }
 
