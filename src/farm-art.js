@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './noise.js';
-import { paintedClay, paintedPlaster, paintedSail } from './farm-materials.js';
+import { paintedClay, paintedPlaster, paintedSail, paintedStraw, paintedTimber } from './farm-materials.js';
 
 const material = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.84, ...options });
 const sunWood = material(0xa66a36);
@@ -258,4 +259,140 @@ export function createCoursePennants() {
       }
     },
   };
+}
+
+export function makeFarmTimber() {
+  return material(0xffffff, { map: paintedTimber(), roughness: 0.93 });
+}
+
+export function finishStable(parent, width, depth, height, timber) {
+  const doorPaint = material(0x637b69);
+  const hinges = material(0x57463b, { roughness: 0.65 });
+  const brass = material(0xd3a668, { roughness: 0.63 });
+  const lampGlass = material(0xffd88b, { emissive: 0xe9a840, emissiveIntensity: 0.36 });
+  const front = depth / 2 + 0.09;
+  const bay = width / 6;
+
+  // The middle bays remain open, framed by the outer half doors.
+  for (const i of [-2.5, -1.5, 1.5, 2.5]) {
+    const x = i * bay;
+    const panel = bay - 0.40;
+    beam(parent, panel, 0.71, 0.083, doorPaint, x, 0.76, front);
+    beam(parent, panel + 0.08, 0.13, 0.12, timber, x, 1.10, front + 0.025);
+    beam(parent, panel + 0.08, 0.11, 0.12, timber, x, 0.43, front + 0.025);
+    const diagonal = beam(parent, panel - 0.12, 0.092, 0.10, timber, x, 0.75, front + 0.072);
+    diagonal.rotation.z = i < 0 ? 0.28 : -0.28;
+    for (const side of [-1, 1]) {
+      beam(parent, 0.10, 0.73, 0.106, timber, x + side * panel / 2, 0.76, front + 0.032);
+    }
+    beam(parent, 0.29, 0.061, 0.12, hinges, x + Math.sign(i) * panel * 0.34, 0.98, front + 0.089);
+  }
+
+  for (const i of [-2, 2]) {
+    const x = i * bay;
+    beam(parent, 0.09, 0.10, 0.36, hinges, x, 2.98, front + 0.14);
+    beam(parent, 0.23, 0.30, 0.20, lampGlass, x, 2.67, front + 0.30);
+    mount(parent, new THREE.ConeGeometry(0.23, 0.20, 4), hinges, x, 2.91, front + 0.30).rotation.y = Math.PI / 4;
+    beam(parent, 0.28, 0.055, 0.25, hinges, x, 2.49, front + 0.30);
+    for (const side of [-1, 1]) {
+      beam(parent, 0.024, 0.31, 0.033, brass, x + side * 0.092, 2.67, front + 0.40);
+    }
+  }
+
+  const plaque = mount(parent, new RoundedBoxGeometry(1.05, 0.75, 0.13, 2, 0.07), timber, 0, height + 0.12, front + 0.14);
+  const shoe = mount(parent, new THREE.TorusGeometry(0.225, 0.036, 8, 28, Math.PI * 1.53), brass, 0, -0.026, 0.079);
+  shoe.rotation.z = 2.31;
+  plaque.add(shoe);
+  batchTrim(parent);
+}
+
+export function finishPaddockFence(parent, posts, spans, timber) {
+  const rnd = mulberry32(28419);
+  const pose = new THREE.Object3D();
+  const color = new THREE.Color();
+  const rails = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 0.141, 0.105, 2, 0.027), timber, spans.length * 2);
+  let i = 0;
+  for (const [x1, z1, x2, z2] of spans) {
+    const yaw = -Math.atan2(z2 - z1, x2 - x1);
+    const length = Math.hypot(x2 - x1, z2 - z1);
+    for (const y of [0.55, 1.05]) {
+      pose.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
+      pose.rotation.set(0, yaw, (rnd() - 0.5) * 0.016);
+      pose.scale.set(length, 0.89 + rnd() * 0.17, 1);
+      pose.updateMatrix();
+      rails.setMatrixAt(i, pose.matrix);
+      rails.setColorAt(i++, color.setScalar(0.74 + rnd() * 0.24));
+    }
+  }
+
+  const postGrain = timber.map.clone();
+  postGrain.center.set(0.5, 0.5);
+  postGrain.rotation = Math.PI / 2;
+  const upright = timber.clone();
+  upright.map = postGrain;
+  const postsMesh = new THREE.InstancedMesh(new RoundedBoxGeometry(0.255, 1.47, 0.255, 2, 0.047), upright, posts.length);
+  const pegCount = posts.reduce((count, post) => count + post.faces.length * 2, 0);
+  const pegs = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.026), darkWood, pegCount);
+  let nail = 0;
+  posts.forEach(({ x, z, gate, faces }, index) => {
+    const height = gate ? 1.19 : 0.97 + rnd() * 0.06;
+    pose.position.set(x, 0.73 * height, z);
+    pose.rotation.set(0, (rnd() - 0.5) * 0.11, 0);
+    pose.scale.set(gate ? 1.16 : 1, height, gate ? 1.16 : 1);
+    pose.updateMatrix();
+    postsMesh.setMatrixAt(index, pose.matrix);
+    postsMesh.setColorAt(index, color.setScalar(0.76 + rnd() * 0.24));
+    for (const [dx, dz] of faces) {
+      const offset = gate ? 0.148 : 0.129;
+      for (const y of [0.55, 1.05]) {
+        pose.position.set(x + dx * offset, y, z + dz * offset);
+        pose.rotation.set(0, Math.atan2(dx, dz), 0);
+        pose.scale.set(1, 1, 0.6);
+        pose.updateMatrix();
+        pegs.setMatrixAt(nail++, pose.matrix);
+      }
+    }
+  });
+  pegs.count = nail;
+  for (const mesh of [rails, postsMesh]) {
+    mesh.castShadow = mesh.receiveShadow = true;
+  }
+  parent.add(rails, postsMesh, pegs);
+}
+
+export function placeHayBales(parent, bales) {
+  const rolled = new THREE.CylinderGeometry(1, 1, 1, 30, 7);
+  const position = rolled.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const a = Math.atan2(z, x);
+    const warp = (1 - 0.082 * Math.abs(2 * y) ** 5) * (1 + 0.022 * Math.sin(a * 11 + y * 3) + 0.013 * Math.cos(a * 19));
+    position.setXYZ(i, x * warp, y, z * warp);
+  }
+  rolled.computeVertexNormals();
+  const barrel = material(0xffffff, { map: paintedStraw(false), roughness: 0.98 });
+  const end = material(0xffffff, { map: paintedStraw(true), roughness: 0.98 });
+  const hay = new THREE.InstancedMesh(rolled, [barrel, end, end], bales.length);
+  const loops = new THREE.InstancedMesh(new THREE.TorusGeometry(0.998, 0.023, 6, 32), material(0xaa783e), 2 * bales.length);
+  const pose = new THREE.Object3D();
+  const twine = new THREE.Matrix4();
+  const twist = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+  const color = new THREE.Color();
+  const rnd = mulberry32(57623);
+
+  bales.forEach(({ x, z, radius, width, yaw = 0 }, index) => {
+    pose.position.set(x, radius * 0.97, z);
+    pose.rotation.set(0, yaw, Math.PI / 2, 'YXZ');
+    pose.scale.set(radius, width, radius);
+    pose.updateMatrix();
+    hay.setMatrixAt(index, pose.matrix);
+    hay.setColorAt(index, color.setScalar(0.90 + rnd() * 0.13));
+    for (const side of [-1, 1]) {
+      twine.makeTranslation(0, side * 0.26, 0).multiply(twist).premultiply(pose.matrix);
+      loops.setMatrixAt(index * 2 + Number(side > 0), twine);
+    }
+  });
+  hay.castShadow = hay.receiveShadow = true;
+  loops.receiveShadow = true;
+  parent.add(hay, loops);
 }

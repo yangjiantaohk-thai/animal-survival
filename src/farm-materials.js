@@ -128,3 +128,93 @@ export function paintedClay() {
     brush(ctx, rnd, 128, 128, 285, 'rgba(125,78,59,0.18)', 'rgba(255,242,207,0.27)');
   });
 }
+
+export function paintedTimber() {
+  return paint(512, 128, 13272, (ctx, rnd) => {
+    const base = ctx.createLinearGradient(0, 0, 0, 128);
+    base.addColorStop(0, '#8d5b3d');
+    base.addColorStop(0.25, '#b68053');
+    base.addColorStop(0.53, '#c59865');
+    base.addColorStop(1, '#965b38');
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, 512, 128);
+
+    for (let i = 0; i < 280; i++) {
+      const x = rnd() * 512;
+      const y = rnd() * 128;
+      const length = 12 + rnd() ** 1.2 * 157;
+      const warp = (rnd() - 0.5) * 15;
+      ctx.strokeStyle = i % 3 ? 'rgba(85,47,31,0.22)' : 'rgba(255,213,151,0.37)';
+      ctx.lineWidth = 0.5 + rnd() * 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.bezierCurveTo(x + length * 0.25, y + warp, x + length * 0.7, y - warp * 0.6, x + length, y + warp * 0.35);
+      ctx.stroke();
+    }
+    for (const [x, y] of [[123, 36], [340, 87]]) {
+      ctx.lineWidth = 1.2;
+      for (let ring = 1; ring < 6; ring++) {
+        ctx.strokeStyle = ring % 2 ? 'rgba(84,46,28,0.54)' : 'rgba(241,190,129,0.52)';
+        ctx.beginPath();
+        ctx.ellipse(x, y, 5.4 * ring, 1.65 * ring, -0.045, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  });
+}
+
+export function paintedStraw(end) {
+  const height = end ? 256 : 128;
+  return paint(256, height, end ? 45009 : 5102, (ctx, rnd) => {
+    ctx.fillStyle = '#c99b44';
+    ctx.fillRect(0, 0, 256, height);
+    const straw = ['#bd8433', '#d5a645', '#e2ba5b', '#efd080', '#f4db93', '#af7832'];
+    ctx.lineCap = 'round';
+
+    if (end) {
+      const gradient = ctx.createRadialGradient(128, 127, 5, 128, 128, 127);
+      gradient.addColorStop(0, '#a8743b');
+      gradient.addColorStop(0.35, '#dcac51');
+      gradient.addColorStop(0.90, '#e8c370');
+      gradient.addColorStop(1, '#bd8839');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 256, 256);
+    }
+    for (let i = 0; i < 2500; i++) {
+      let x, y, direction;
+      if (end) {
+        const a = rnd() * Math.PI * 2;
+        const r = Math.sqrt(rnd()) * 130;
+        x = 128 + Math.cos(a) * r;
+        y = 128 + Math.sin(a) * r;
+        direction = a + Math.PI / 2 + (rnd() - 0.5) * 0.9;
+      } else {
+        x = rnd() * 256;
+        y = rnd() * height;
+        direction = (rnd() - 0.5) * 1.15;
+      }
+      const length = 2 + rnd() ** 1.7 * 14;
+      ctx.strokeStyle = straw[i % straw.length];
+      ctx.lineWidth = 0.38 + rnd() * 1.11;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(direction) * length, y + Math.sin(direction) * length);
+      ctx.stroke();
+    }
+
+    if (end) {
+      // The darker coil under the individual straw fibres reads from riding distance.
+      for (const [width, color, phase] of [[1.9, 'rgba(131,84,28,0.60)', 0], [1.4, 'rgba(255,221,130,0.68)', 0.23]]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        for (let i = 0; i < 420; i++) {
+          const a = i / 420 * Math.PI * 19;
+          const r = 4 + i / 420 * 119 + 1.7 * Math.sin(a * 2.4);
+          ctx.lineTo(128 + r * Math.cos(a + phase), 128 + r * Math.sin(a + phase));
+        }
+        ctx.stroke();
+      }
+    }
+  });
+}
