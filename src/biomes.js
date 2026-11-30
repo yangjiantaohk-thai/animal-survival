@@ -7,7 +7,7 @@ export const BIOMES = {
     palette: { grass: [0.23, 0.45, 0.105], grass2: [0.51, 0.59, 0.22], sand: [0.75, 0.59, 0.34], bed: [0.28, 0.40, 0.34], rock: [0.45, 0.42, 0.38], snowLine: 45 },
     trees: { count: 340, kind: (h, r) => (h > 17 || r < 0.15 ? 'pine' : 'broad') },
     leafHue: [0.24, 0.07], grass: 30000, grassScale: 1, flowers: 1500, bushes: 150, berry: 0xc8102e, rocks: 160,
-    sky: { top: [0.19, 0.53, 0.86], horizon: [0.76, 0.89, 0.95], fog: 0xb8dfe9, fogNear: 58, fogFar: 245, sun: 0xffe0aa, sunI: 2.7, hemiSky: 0xc9e4ff, hemiGround: 0x79834f, hemiI: 1.12, exposure: 0.98, sunDir: [0.48, 0.55, -0.58] },
+    sky: { top: [0.19, 0.53, 0.86], horizon: [0.76, 0.89, 0.95], fog: 0xb8dfe9, fogNear: 58, fogFar: 245, sun: 0xffdfad, sunI: 2.55, hemiSky: 0xc9e4ff, hemiGround: 0x8a8c54, hemiI: 1.18, exposure: 0.98, sunDir: [-0.50, 0.66, 0.56] },
     water: 0x2b7a94,
     weather: null,
     landmark: { kind: 'farm', x: 45, z: -40, r: 34, h: 3.5 },

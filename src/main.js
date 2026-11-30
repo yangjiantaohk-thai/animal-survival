@@ -10,7 +10,8 @@ import { createAmbient } from './ambient.js';
 import { createGrass } from './grass.js';
 import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './custom.js';
 import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommendedQuest, createTreasures } from './quests.js';
-import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS } from './farm-ride.js';
+import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS, FARM_STAR } from './farm-ride.js';
+import { createCoursePennants } from './farm-art.js';
 import { createFlightCourse, FLIGHT_RINGS, FLIGHT_RING_RADIUS, FLIGHT_START } from './flight-course.js';
 import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS, TREASURE_BEACON } from './fish-treasure.js';
 import { MAX_LIVES, applyDeathPenalty, hungerAndThirstRate, isRelaxedExploration } from './survival-rules.js';
@@ -2104,7 +2105,8 @@ farmRideRing.rotation.x = -Math.PI / 2;
 farmRideMarker.add(farmRideRing);
 const farmRideStar = textSprite('⭐', '#84531e', '#fff', 4);
 const farmRideFlag = textSprite('🏁', '#32674a', '#fff', 4);
-farmRideMarker.add(farmRideStar, farmRideFlag);
+const farmPennants = createCoursePennants();
+farmRideMarker.add(farmRideStar, farmRideFlag, farmPennants.root);
 farmRideMarker.visible = false;
 const flightMarker = new THREE.Group();
 const flightRing = new THREE.Mesh(
@@ -2228,7 +2230,13 @@ function updateAdventure(dt, previous) {
   } else {
     farmRideMarker.position.set(x, heightAt(x, z) + 0.22, z);
     farmRideStar.visible = course.stage === 'star';
-    farmRideFlag.visible = !farmRideStar.visible;
+    farmRideFlag.visible = !farmRideStar.visible && (course.stage === 'ready' || distance > 24);
+    farmPennants.root.visible = course.stage === 'course';
+    if (farmPennants.root.visible) {
+      const previousGate = FARM_CHECKPOINTS[course.gate - 1] ?? FARM_STAR;
+      farmRideMarker.rotation.y = Math.atan2(x - previousGate.x, z - previousGate.z);
+      farmPennants.update(time, course.gate, heightAt);
+    }
     farmRideStar.position.y = farmRideFlag.position.y = 5 + Math.sin(time * 3) * 0.3;
   }
 }

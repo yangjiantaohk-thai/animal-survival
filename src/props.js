@@ -1,5 +1,6 @@
 // Buildings and landmarks: the farm with a stable, igloos, jungle temple, mountain cabin, castle ruins.
 import * as THREE from 'three';
+import { finishFarmhouse, makeStorybookWindmill } from './farm-art.js';
 
 function canvasTex(draw, rep = [1, 1]) {
   const c = document.createElement('canvas');
@@ -101,7 +102,7 @@ export function buildFarm(root, at, heightAt, colliders) {
     for (let i = -3; i <= 3; i++) box(0.25, H, 0.25, wood, i * (W / 6), H / 2, D / 2, s);          // front posts
     box(W, 0.3, 0.3, wood, 0, H, D / 2, s);
     for (let i = -2; i <= 2; i++) box(W / 5 - 0.6, 0.25, 0.12, woodLight, i * (W / 5), 1.1, D / 2 + 0.1, s); // half doors
-    gable(D, W, 2.2, M.roof(0x5a3a2a), H, s).rotation.y = Math.PI / 2;
+    gable(D, W, 2.2, M.roof(0xa75b43), H, s).rotation.y = Math.PI / 2;
     for (let i = -2; i <= 2; i++) { const b = cyl(0.5, 0.5, 0.9, hay, i * (W / 5) + 0.8, 0.45, -1.6, s); b.rotation.z = Math.PI / 2; }
     const sign = box(3, 0.7, 0.1, woodLight, 0, H + 0.6, D / 2 + 0.2, s);
     sign.rotation.x = -0.1;
@@ -116,37 +117,15 @@ export function buildFarm(root, at, heightAt, colliders) {
     const W = 8, D = 7, H = 3.4;
     box(W, H, D, white, 0, H / 2, 0, h);
     box(W + 0.2, 0.5, D + 0.2, M.stone(), 0, 0.25, 0, h);
-    gable(W, D, 2.6, M.roof(), H, h);
-    box(1.3, 2.2, 0.12, M.wood(0x5a3a22), 0, 1.1, D / 2 + 0.02, h);
-    for (const x of [-2.6, 2.6]) {
-      box(1.2, 1.1, 0.1, M.plain(0x9fd4ff, 0.15), x, 2, D / 2 + 0.03, h);
-      box(1.4, 0.15, 0.15, woodLight, x, 1.4, D / 2 + 0.06, h);
-    }
+    gable(W, D, 2.6, M.plain(0xb7664b), H, h);
+    finishFarmhouse(h, W, D, H);
     box(0.8, 2, 0.8, M.stone(0x9a7b6a), 2.2, H + 1.6, -1.5, h); // chimney
     wallColliders(colliders, at.x + 14, at.z - 10, W, D, 0, 0.8);
   }
 
   // windmill with turning blades
-  let blades;
-  {
-    const w = new THREE.Group();
-    w.position.set(26, 0, 6);
-    g.add(w);
-    cyl(1.6, 2.6, 9, M.stone(0xd8d0c0), 0, 4.5, 0, w, 10);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.2, 10), M.roof(0x6a3a2a));
-    cap.position.y = 10.1; cap.castShadow = true; w.add(cap);
-    blades = new THREE.Group();
-    blades.position.set(0, 8.4, 2.2);
-    w.add(blades);
-    for (let i = 0; i < 4; i++) {
-      const arm = new THREE.Group();
-      arm.rotation.z = (i * Math.PI) / 2;
-      blades.add(arm);
-      box(0.25, 6, 0.15, woodLight, 0, 3, 0, arm);
-      box(1.3, 4.6, 0.06, M.plain(0xf4efe2), 0.75, 3.6, 0.05, arm);
-    }
-    colliders.push({ x: at.x + 26, z: at.z + 6, r: 2.8 });
-  }
+  const blades = makeStorybookWindmill(g);
+  colliders.push({ x: at.x + 26, z: at.z + 6, r: 2.8 });
 
   // paddock fence (where the farm animals live)
   const pen = { x: at.x - 2, z: at.z + 14, w: 30, d: 18 };
