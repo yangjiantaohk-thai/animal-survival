@@ -65,6 +65,7 @@ export const isWater = (x, z) => heightAt(x, z) < -0.4;
 
 const _c1 = new THREE.Color(), _c2 = new THREE.Color();
 const trailColor = new THREE.Color(0xc59b60);
+const hillGrass = new THREE.Color(0x79af52);
 function groundColor(x, z, h, ny, out) {
   const P = B.palette;
   const n = N.fbm(x * 0.03 + 9, z * 0.03, 3);
@@ -80,6 +81,8 @@ function groundColor(x, z, h, ny, out) {
   if (h > 28 && P.snowLine > 28) out.lerp(_c1.setRGB(...P.rock), smooth((h - 28) / 10) * 0.7);
   if (h > P.snowLine && ny > 0.6) out.lerp(_c2.setRGB(0.95, 0.96, 0.98), smooth((h - P.snowLine) / 8));
   if (B.id === 'grassland' && h > 1.2) {
+    const slopeLight = smooth((h - 3) / 8) * smooth((ny - 0.78) / 0.16);
+    out.lerp(hillGrass, slopeLight * (0.12 + 0.48 * smooth(n * 2 + 0.5)));
     const edge = farmTrailDistance(x, z) + n * 1.8;
     out.lerp(trailColor, (1 - smooth((edge - 1.1) / 1.6)) * 0.88);
   }
@@ -110,6 +113,7 @@ function findSpot(px, pz, test) {
 
 export function buildWorld(scene, { smallScreen = false } = {}) {
   const rnd = mulberry32(B.seed * 13 + 5);
+  const storybook = B.id === 'grassland';
   const root = new THREE.Group();
   scene.add(root);
 
@@ -133,7 +137,15 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   const tg = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, SEG, SEG);
   tg.rotateX(-Math.PI / 2);
   const pos = tg.attributes.position;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    let y = heightAt(x, z);
+    if (storybook) {
+      // Feather the mesh past the playable rim into the painted horizon.
+      y = lerp(y, 4, smooth((Math.hypot(x, z) - WORLD_R - 4) / 21));
+    }
+    pos.setY(i, y);
+  }
   tg.computeVertexNormals();
   const nor = tg.attributes.normal;
   const colors = new Float32Array(pos.count * 3);
@@ -183,7 +195,6 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   })();
   const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: detail }));
   const storyClock = { value: 0 };
-  const storybook = B.id === 'grassland';
   if (storybook) storybookLakeBed(terrain.material, storyClock);
   terrain.receiveShadow = true;
   root.add(terrain);
@@ -202,19 +213,29 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   // ---------- shared shapes
   const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 8).translate(0, 0.5, 0);
   const trunkMat = new THREE.MeshStandardMaterial({ color: B.id === 'snow' ? 0x4a3a30 : 0x5b4030, roughness: 1 });
-  let blobGeo = new THREE.IcosahedronGeometry(1, smallScreen ? 3 : 4);
+  let blobGeo = new THREE.IcosahedronGeometry(1, storybook ? (smallScreen ? 2 : 3) : (smallScreen ? 3 : 4));
   blobGeo.deleteAttribute('normal'); blobGeo.deleteAttribute('uv');
   blobGeo = mergeVertices(blobGeo);
   {
     const p = blobGeo.attributes.position, v = new THREE.Vector3();
+    const paint = storybook ? new Float32Array(p.count * 3) : null;
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i);
-      const k = 1 + N.noise(v.x * 2.3 + 5, v.y * 2.3 + v.z * 1.7) * 0.28;
+      const clump = N.noise(v.x * 2.3 + 5, v.y * 2.3 + v.z * 1.7);
+      const freckle = storybook ? N.noise(v.x * 6.2 - v.y * 3.2, v.z * 6 + 34) : 0;
+      const k = 1 + clump * 0.28 + freckle * 0.13;
       p.setXYZ(i, v.x * k, v.y * k, v.z * k);
+      if (paint) {
+        const light = 0.70 + 0.30 * v.y + clump * 0.24 + freckle * 0.17;
+        paint.set([light * 1.10, light * 1.05, light * 0.86], i * 3);
+      }
     }
+    if (paint) blobGeo.setAttribute('color', new THREE.BufferAttribute(paint, 3));
     blobGeo.computeVertexNormals();
   }
   const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+  const blobMat = storybook ? leafMat.clone() : leafMat;
+  blobMat.vertexColors = storybook;
   const coneGeo = new THREE.ConeGeometry(1, 1, 9).translate(0, 0.5, 0);
   const leafColor = new THREE.Color();
   const leaf = (l = 0.24) => leafColor.setHSL(B.leafHue[0] + rnd() * B.leafHue[1], 0.45 + rnd() * 0.15, l + rnd() * 0.1);
@@ -232,7 +253,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   }
   const max = spots.length + 8;
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, max);
-  const blobs = new THREE.InstancedMesh(blobGeo, leafMat, max * 5 + 40);
+  const blobs = new THREE.InstancedMesh(blobGeo, blobMat, max * 5 + 40);
   const cones = new THREE.InstancedMesh(coneGeo, leafMat, max * 3);
   const snowCaps = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.8 }), max * 3);
   let ti = 0, bi = 0, ci = 0, si = 0;
@@ -373,7 +394,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   }
   const H = HOMES.sky.ground;
   [[8, 6], [-6, 9], [H.x + 6, H.z + 4], [H.x - 6, H.z + 6]].forEach(([x, z]) => bushSpots.push({ x, z, h: heightAt(x, z) }));
-  const bushMesh = new THREE.InstancedMesh(blobGeo, leafMat, bushSpots.length * 2);
+  const bushMesh = new THREE.InstancedMesh(blobGeo, blobMat, bushSpots.length * 2);
   const berryMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 8, 6),
     new THREE.MeshStandardMaterial({ color: B.berry, roughness: 0.4 }), bushSpots.length * 8);
   let bmi = 0, bri = 0;

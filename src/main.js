@@ -12,6 +12,7 @@ import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './cust
 import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommendedQuest, createTreasures } from './quests.js';
 import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS, FARM_STAR } from './farm-ride.js';
 import { createCoursePennants } from './farm-art.js';
+import { createStorybookSky } from './storybook-sky.js';
 import { createFlightCourse, FLIGHT_RINGS, FLIGHT_RING_RADIUS, FLIGHT_START } from './flight-course.js';
 import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS, TREASURE_BEACON } from './fish-treasure.js';
 import { MAX_LIVES, applyDeathPenalty, hungerAndThirstRate, isRelaxedExploration } from './survival-rules.js';
@@ -100,7 +101,8 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 
-const sky = new THREE.Mesh(
+const storybookSky = B.id === 'grassland';
+const sky = storybookSky ? createStorybookSky(sunDir) : new THREE.Mesh(
   new THREE.SphereGeometry(1000, 32, 16),
   new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -1058,6 +1060,7 @@ function updateCamera(dt) {
   scene.fog.near = under ? 1 : B.sky.fogNear;
   scene.fog.far = under ? 38 : B.sky.fogFar;
   sky.visible = !under;
+  if (storybookSky) sky.material.uniforms.wind.value = (time * 0.00032) % 1;
 
   const f = P.sp ? P : { x: 0, y: 4, z: 0 };
   sun.position.set(f.x + sunDir.x * 100, f.y + sunDir.y * 100, f.z + sunDir.z * 100);
