@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FARM_STAR, FARM_CHECKPOINTS } from './farm-ride.js';
 import { mulberry32 } from './noise.js';
+import { createTrailFlowers } from './trail-flowers.js';
 
 const trail = [{ x: 0, z: 4 }, FARM_STAR, ...FARM_CHECKPOINTS];
 const segments = trail.slice(1).map((end, index) => {
@@ -24,48 +24,53 @@ export function farmTrailDistance(x, z) {
   return distance;
 }
 
-export function plantTrailFlowers(root, heightAt) {
+export function plantTrailFlowers(root, heightAt, smallScreen) {
   const rnd = mulberry32(8301);
-  const colors = [0xffdd55, 0xfff7df, 0xf7a140, 0xe995b9, 0xb290df].map((hex) => new THREE.Color(hex));
-  const petal = new THREE.SphereGeometry(1, 5, 3).scale(0.102, 0.026, 0.16);
-  const petals = Array.from({ length: 6 }, (_, i) =>
-    petal.clone().rotateX(-0.18).translate(0, 0.47, 0.13).rotateY(i * Math.PI / 3));
-  const bloomGeo = mergeGeometries(petals);
-  petal.dispose();
-  petals.forEach((geo) => geo.dispose());
-  const centerGeo = new THREE.SphereGeometry(0.085, 8, 5).translate(0, 0.49, 0);
-  const stalk = new THREE.CylinderGeometry(0.014, 0.02, 0.48, 4).translate(0, 0.24, 0);
-  const leaves = [-1, 1].map((side) => new THREE.SphereGeometry(1, 4, 3)
-    .scale(0.043, 0.018, 0.11).rotateX(-side * 0.45).translate(0, 0.24 + 0.048 * side, side * 0.08));
-  const stemGeo = mergeGeometries([stalk, ...leaves]);
-  for (const geo of [stalk, ...leaves]) geo.dispose();
-  const flowersPerSegment = 120;
-  const capacity = segments.length * flowersPerSegment;
-  const blooms = new THREE.InstancedMesh(bloomGeo, new THREE.MeshStandardMaterial({ roughness: 0.88 }), capacity);
-  const centers = new THREE.InstancedMesh(centerGeo, new THREE.MeshStandardMaterial({ color: 0xe59c27 }), capacity);
-  const stems = new THREE.InstancedMesh(stemGeo, new THREE.MeshLambertMaterial({ color: 0x588138 }), capacity);
+  const patches = 10;
+  const flowersPerPatch = smallScreen ? 7 : 10;
+  const entranceBeds = [[50.8, -9.8, 0], [53.2, -8.6, 1], [53.9, -17.0, 0]];
+  const flowers = createTrailFlowers((segments.length * patches + entranceBeds.length) * flowersPerPatch, smallScreen);
+  flowers.forEach((flower) => { flower.count = 0; });
   const pose = new THREE.Object3D();
-  let count = 0;
-  for (const s of segments) {
-    for (let i = 0; i < flowersPerSegment; i++) {
-      const patch = Math.floor(i / 12);
-      const along = THREE.MathUtils.clamp((patch + 0.5) * s.length / 10 + (rnd() - 0.5) * 4.8, 0, s.length);
-      const edge = (2.9 + rnd() ** 1.5 * 3.6) * (patch % 2 ? -1 : 1);
-      const x = s.x + s.ux * along - s.uz * edge;
-      const z = s.z + s.uz * along + s.ux * edge;
-      const y = heightAt(x, z);
-      if (y < 1 || farmTrailDistance(x, z) < 2.6) continue;
-      pose.position.set(x, y, z);
-      pose.rotation.set((rnd() - 0.5) * 0.58, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.58);
-      pose.scale.setScalar(0.55 + rnd() ** 1.5 * 1.02);
-      pose.updateMatrix();
-      blooms.setColorAt(count, colors[(patch + (rnd() < 0.75 ? 0 : 1)) % colors.length]);
-      for (const mesh of [blooms, centers, stems]) mesh.setMatrixAt(count, pose.matrix);
-      count++;
+  const tint = new THREE.Color();
+  function plant(x, z, kind) {
+    const y = heightAt(x, z);
+    if (y < 1 || farmTrailDistance(x, z) < 2.55) return;
+    const flower = flowers[kind];
+    const size = 0.59 + rnd() ** 1.1 * 0.38;
+    pose.position.set(x, y - 0.018, z);
+    pose.rotation.set((rnd() - 0.5) * 0.52, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.52);
+    pose.scale.set(size, size * (0.76 + rnd() * 0.42), size);
+    pose.updateMatrix();
+    flower.setMatrixAt(flower.count, pose.matrix);
+    flower.setColorAt(flower.count++, tint.setScalar(0.76 + rnd() * 0.24));
+  }
+  for (const [leg, s] of segments.entries()) {
+    for (let patch = 0; patch < patches; patch++) {
+      const side = patch % 2 ? -1 : 1;
+      const center = (patch + 0.21 + rnd() * 0.58) * s.length / patches;
+      const shoulder = 3.0 + rnd() * 2.2;
+      const mainKind = (patch + leg * 2) % 5 < 3 ? 0 : 1;
+      for (let i = 0; i < flowersPerPatch; i++) {
+        const angle = rnd() * Math.PI * 2;
+        const radius = Math.sqrt(rnd());
+        const along = THREE.MathUtils.clamp(center + Math.cos(angle) * radius * 1.65, 0, s.length);
+        const edge = (shoulder + Math.sin(angle) * radius * 0.95) * side;
+        const x = s.x + s.ux * along - s.uz * edge;
+        const z = s.z + s.uz * along + s.ux * edge;
+        plant(x, z, rnd() < 0.82 ? mainKind : 1 - mainKind);
+      }
     }
   }
-  for (const mesh of [blooms, centers, stems]) mesh.count = count;
-  root.add(blooms, centers, stems);
+  // Keep a few fuller beds by the windmill approach, where the path opens up.
+  for (const [x, z, kind] of entranceBeds) {
+    for (let i = 0; i < flowersPerPatch; i++) {
+      const angle = i * 2.39996;
+      const radius = Math.sqrt(i / flowersPerPatch) * 0.81;
+      plant(x + Math.cos(angle) * radius, z + Math.sin(angle) * radius, i % 5 === 4 ? 1 - kind : kind);
+    }
+  }
+  root.add(...flowers);
 }
 
 export function plantTrailVerge(root, heightAt, smallScreen) {

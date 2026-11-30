@@ -539,7 +539,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   // ---------- this world's own scenery
   const decor = buildDecor(root, B, heightAt, rnd, trees, isReserved);
   if (storybook) {
-    plantTrailFlowers(root, heightAt);
+    plantTrailFlowers(root, heightAt, smallScreen);
     plantTrailVerge(root, heightAt, smallScreen);
   }
 
