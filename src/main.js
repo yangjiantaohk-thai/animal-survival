@@ -13,7 +13,8 @@ import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommended
 import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS, FARM_STAR } from './farm-ride.js';
 import { createCoursePennants } from './farm-art.js';
 import { createStorybookSky } from './storybook-sky.js';
-import { createFlightCourse, FLIGHT_RINGS, FLIGHT_RING_RADIUS, FLIGHT_START } from './flight-course.js';
+import { createFlightCourse, FLIGHT_RINGS } from './flight-course.js';
+import { createFlightScenery } from './flight-art.js';
 import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS, TREASURE_BEACON } from './fish-treasure.js';
 import { MAX_LIVES, applyDeathPenalty, hungerAndThirstRate, isRelaxedExploration } from './survival-rules.js';
 import { loadModels } from './gltfModels.js';
@@ -2111,17 +2112,7 @@ const farmRideFlag = textSprite('🏁', '#32674a', '#fff', 4);
 const farmPennants = createCoursePennants();
 farmRideMarker.add(farmRideStar, farmRideFlag, farmPennants.root);
 farmRideMarker.visible = false;
-const flightMarker = new THREE.Group();
-const flightRing = new THREE.Mesh(
-  new THREE.TorusGeometry(FLIGHT_RING_RADIUS, 0.24, 10, 48),
-  new THREE.MeshBasicMaterial({ color: 0xffd34d }),
-);
-const flightBeacon = new THREE.Mesh(
-  new THREE.OctahedronGeometry(1.2),
-  new THREE.MeshBasicMaterial({ color: 0xffd34d }),
-);
-flightMarker.add(flightRing, flightBeacon);
-flightMarker.visible = false;
+const flightScenery = world.farm ? createFlightScenery() : null;
 const swimMarker = new THREE.Group();
 const swimPearl = new THREE.Mesh(
   new THREE.SphereGeometry(0.55, 20, 12),
@@ -2134,7 +2125,7 @@ const swimHalo = new THREE.Mesh(
 swimHalo.rotation.x = Math.PI / 2;
 swimMarker.add(swimPearl, swimHalo);
 swimMarker.visible = false;
-if (world.farm) scene.add(farmRideMarker, flightMarker, swimMarker);
+if (world.farm) scene.add(farmRideMarker, flightScenery.root, swimMarker);
 
 function adventureActive() {
   return !!adventure?.course.target && P.alive && !adventurePaused;
@@ -2157,8 +2148,8 @@ function renderAdventure() {
   $('farmRide').classList.toggle('hidden', !available);
   $('quests').classList.toggle('farm-active', active);
   farmRideMarker.visible = active && !adventure.flight && !adventure.swim;
-  flightMarker.visible = active && adventure.flight;
-  swimMarker.visible = active && adventure.swim;
+  if (flightScenery) flightScenery.root.visible = active && adventure.flight === true;
+  swimMarker.visible = active && adventure.swim === true;
   if (!available) return;
   const { course, copy, gates, progress } = adventure;
   const stage = course.stage;
@@ -2225,11 +2216,7 @@ function updateAdventure(dt, previous) {
     swimPearl.scale.setScalar(1 + Math.sin(time * 3) * 0.1);
     swimPearl.material.color.setHex(target === TREASURE_BEACON ? 0x73ffde : 0xffefd9);
   } else if (flight) {
-    flightMarker.position.set(x, target.y, z);
-    flightRing.visible = target !== FLIGHT_START;
-    flightBeacon.visible = !flightRing.visible;
-    flightRing.rotation.y = target.yaw ?? 0;
-    flightBeacon.rotation.y = time * 2;
+    flightScenery.update(target, time);
   } else {
     farmRideMarker.position.set(x, heightAt(x, z) + 0.22, z);
     farmRideStar.visible = course.stage === 'star';
