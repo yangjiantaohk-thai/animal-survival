@@ -2272,13 +2272,17 @@ function animalCard(sp, extra) {
 
 const starterActions = { horse: 'starterHorse', parrot: 'starterParrot', goldfish: 'starterGoldfish' };
 
+function starterPicture(sp) {
+  return `<img class="adventure-card-picture" width="680" height="500" alt="" src="${import.meta.env.BASE_URL}adventures/${sp}.webp">`;
+}
+
 function starterCard(sp) {
   const animal = animalSave(sp);
   const button = document.createElement('button');
   button.className = 'card adventure-card';
   button.dataset.species = sp;
   button.innerHTML = `
-    <img class="adventure-card-picture" width="680" height="500" alt="" src="${import.meta.env.BASE_URL}adventures/${sp}.webp">
+    ${starterPicture(sp)}
     <span class="adventure-card-copy">
       <span class="name">${nameOf(SPECIES[sp])}</span>
       <span class="adventure-card-action">${t(starterActions[sp])}</span>
@@ -2350,19 +2354,40 @@ function openWorlds(sp) {
   $('worldsTitle').textContent = `${SPECIES[sp].emoji} ${nameOf(SPECIES[sp])} · ${t('lv')} ${a.level}`;
   const box = $('worldCards');
   box.innerHTML = '';
+  const featured = !room && a.worlds.includes('grassland') ? adventures[sp] : null;
+  box.classList.toggle('has-adventure', !!featured);
   for (const id of BIOME_ORDER) {
     const w = BIOMES[id];
     const open = a.worlds.includes(id);
     const b = document.createElement('button');
     b.className = `card world ${open ? '' : 'locked'}`;
-    b.innerHTML = `<div class="emoji">${open ? w.emoji : '🔒'}</div><div class="name">${nameOf(w)}</div>
-      <div class="info">${open ? (a.homes[id] ? '🏠 ✓' : '') : t('reachLv', { n: w.unlock })}</div>`;
+    if (featured && id === 'grassland') {
+      const { progress, copy } = featured;
+      const action = progress.complete ? 'starterReturn' : progress.star ? 'starterContinue' : 'starterEnter';
+      b.classList.add('world-adventure');
+      b.dataset.species = sp;
+      b.innerHTML = `${starterPicture(sp)}
+        <span class="world-adventure-copy">
+          <span class="world-adventure-name">${nameOf(w)}${a.homes[id] ? ' · 🏠 ✓' : ''}</span>
+          <span class="name">${t(`${copy}Title`)}</span>
+          <span class="world-adventure-action">${t(action)} <span aria-hidden="true">→</span></span>
+        </span>`;
+    } else {
+      b.innerHTML = `<div class="emoji">${open ? w.emoji : '🔒'}</div><div class="name">${nameOf(w)}</div>
+        <div class="info">${open ? (a.homes[id] ? '🏠 ✓' : '') : t('reachLv', { n: w.unlock })}</div>`;
+    }
     b.addEventListener('click', () => {
       if (!open) { toast(t('reachLv', { n: w.unlock })); return; }
       sfx('click');
       travel(sp, id);
     });
     box.appendChild(b);
+    if (featured && id === 'grassland') {
+      const heading = document.createElement('h2');
+      heading.className = 'worlds-more';
+      heading.textContent = t('otherWorlds');
+      box.appendChild(heading);
+    }
   }
 }
 
