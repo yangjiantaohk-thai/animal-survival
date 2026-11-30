@@ -41,7 +41,7 @@ button { font: inherit; color: inherit; border: none; cursor: pointer; touch-act
 }
 #coins { background: rgba(15,25,18,.5); padding: 4px 12px; border-radius: 20px; font-size: 16px; }
 #minimap { width: 120px; height: 120px; border-radius: 50%; border: 3px solid rgba(255,255,255,.7); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
-#menuBtn, #viewBtn, #switchBtn { width: 40px; height: 40px; border-radius: 50%; background: rgba(15,25,18,.55); font-size: 18px; }
+#menuBtn, #viewBtn, #switchBtn, #customBtn { width: 40px; height: 40px; border-radius: 50%; background: rgba(15,25,18,.55); font-size: 18px; }
 
 #compass {
   position: absolute; left: 50%; transform: translateX(-50%); top: calc(36px + env(safe-area-inset-top));
@@ -246,3 +246,16 @@ html, body, #hud, canvas { touch-action: none; }
 #questList .qp { z-index: 1; font-weight: 700; color: #ffe082; }
 #questList i { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(120,200,90,.35); }
 @media (max-height: 500px) { #quests { top: calc(130px + env(safe-area-inset-top)); width: 180px; font-size: 11px; } #stats { transform: scale(.88); transform-origin: top left; } }
+
+#buttons button.power { position: relative; overflow: hidden; background: rgba(240,160,30,.7) !important; font-size: 20px; }
+#buttons button.power.locked { background: rgba(60,60,60,.55) !important; font-size: 14px; }
+#buttons button.power .cd { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.55); font-size: 14px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+
+#customize { background: rgba(10,20,12,.15); align-items: flex-end; }
+#customize .panel { width: min(560px, 100%); max-height: 60vh; overflow-y: auto; padding: 14px 16px 10px; }
+#customize h1 { font-size: 22px; }
+#customize h2 { margin: 8px 0 6px; font-size: 15px; }
+#cuColors, #cuAcc { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+#cuColors .sw { width: 38px; height: 38px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); background: #eee; color: #333; font-size: 18px; font-weight: 800; }
+#cuColors .sw.on, #cuAcc .acc.on { outline: 3px solid #2d5a27; outline-offset: 2px; }
+#cuAcc .acc { width: 48px; height: 48px; border-radius: 12px; background: #fff; font-size: 26px; box-shadow: 0 1px 4px rgba(0,0,0,.2); }

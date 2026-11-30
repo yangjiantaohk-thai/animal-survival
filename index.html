@@ -30,6 +30,7 @@
       <button id="menuBtn" aria-label="menu">⏸</button>
       <button id="viewBtn" aria-label="reset view">⟲</button>
       <button id="switchBtn" aria-label="switch">🔄</button>
+      <button id="customBtn" aria-label="customise">🎨</button>
     </div>
     <div id="compass" class="hidden"><span id="compassArrow">⬆</span><span>🏠</span><span id="compassText"></span></div>
     <div id="foodHint" class="hidden"><span id="foodArrow">⬆</span><span id="foodIcon"></span><span id="foodDist"></span></div>
@@ -39,6 +40,8 @@
     <div id="joyZone"><div id="joyBase"><div id="joyKnob"></div></div></div>
     <div id="buttons">
       <div class="col">
+        <button id="btnPower1" class="small power hidden"><span class="ic"></span><span class="cd"></span></button>
+        <button id="btnPower0" class="small power hidden"><span class="ic"></span><span class="cd"></span></button>
         <button id="btnRider" class="small hidden">🧑</button>
         <button id="btnUp" class="small hidden">▲</button>
         <button id="btnDown" class="small hidden">▼</button>
@@ -143,6 +146,19 @@
       <textarea id="fbText" rows="5"></textarea>
       <button id="fbSend" class="wide" data-i18n="fbSend"></button>
       <p id="fbStatus" class="note"></p>
+    </div>
+  </div>
+
+  <div id="customize" class="screen hidden">
+    <div class="panel">
+      <h1 data-i18n="cuHeading"></h1>
+      <p class="sub" id="cuTitle"></p>
+      <h2 id="cuColorLabel"></h2>
+      <div id="cuColors"></div>
+      <h2 data-i18n="cuAccessory"></h2>
+      <div id="cuAcc"></div>
+      <p class="note" data-i18n="cuNote"></p>
+      <button id="cuDone" class="wide" data-i18n="cuDone"></button>
     </div>
   </div>
 

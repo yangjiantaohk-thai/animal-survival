@@ -4,6 +4,7 @@
 // two-part fish bodies and glossy eyes.
 import * as THREE from 'three';
 import { hasGltf, buildGltf, animateGltf } from './gltfModels.js';
+import { hasHuman, buildHumanPlayer, animateHumanPlayer } from './people.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -574,6 +575,10 @@ export const SPECIES = {
   eagle: { type: 'sky', diet: 'meat', ai: 'defend', hp: 120, atk: 22, speed: 3.4, flySpeed: 17, radius: 0.8, eye: 0.9, price: 1200, coins: 35, xp: 70, emoji: '🦅', en: 'Eagle', zh: '老鹰', attack: 'claw',
     build: () => Bd({ S: 1.9, body: 0x4a2f1b, belly: 0x5a3a22, head: 0xffffff, wing: 0x3d2716, wingTip: 0x22160c, tail: 0xffffff, tailLen: 0.6, beak: 0xf2b705, hooked: true, iris: 0xd9a520, feet: 0xf2c030 }) },
 
+  // ---------------- PERSON (playable; can ride horses)
+  human: { type: 'land', diet: 'plant', human: true, hp: 100, atk: 10, speed: 4.2, sprint: 8.5, radius: 0.4, eye: 1.45, price: 0, emoji: '🧑', en: 'Person', zh: '人', attack: 'punch',
+    build: () => { const root = new THREE.Group(); const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1, 6, 12), new THREE.MeshStandardMaterial({ color: 0x3d6fb6 })); b.position.y = 0.8; root.add(b); return { kind: 'static', root }; } },
+
   // ---------------- LAND (plant eaters)
   horse: { type: 'land', diet: 'plant', hp: 120, atk: 12, speed: 6, sprint: 16, radius: 0.8, eye: 2.0, price: 0, emoji: '🐎', en: 'Horse', zh: '马', attack: 'kick',
     build: () => Q({ color: 0x8b5a2b, dark: 0x2b1a10, leg: 0x7a4c22, muzzle: 0x6d4524, len: 1.25, girth: 0.6, legLen: 1.25, legR: 0.11, neckUp: 1.35, headFwd: 0.55, head: 0.3, snout: 0.42, ears: 'pointy', tail: 'hair', mane: true, hoof: 0x222222 }) },
@@ -663,7 +668,8 @@ export const SPECIES = {
 export const SHOP_ORDER = Object.keys(SPECIES).filter((k) => !SPECIES[k].alias)
   .sort((a, b) => (SPECIES[a].price - SPECIES[b].price));
 
-export function buildModel(sp) {
+export function buildModel(sp, opts = {}) {
+  if (sp === 'human' && hasHuman()) { const h = buildHumanPlayer(opts.shirt); h.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return h; }
   const m = hasGltf(sp) ? buildGltf(sp) : SPECIES[sp].build();
   m.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   m.mats = [];
@@ -680,6 +686,8 @@ const approach = (cur, target, k) => cur + (target - cur) * Math.min(1, k);
 // st: { dt, v (speed m/s), flying, diving, swimming, eating, lunge (0..1), t }
 export function animate(m, st) {
   if (m.kind === 'gltf') { animateGltf(m, st); return; }
+  if (m.kind === 'human') { animateHumanPlayer(m, st); return; }
+  if (m.kind === 'static') return;
   const { dt, t } = st;
   const sc = m.root.scale.x || 1;
   if (m.kind === 'quad') {

@@ -22,13 +22,15 @@ const OUTFITS = [
 ];
 // paint clothes onto the plain mannequin: colour each vertex by its height and side
 const outfitGeo = {};
-function dressedGeometry(geo, i) {
-  if (outfitGeo[i]) return outfitGeo[i];
+function dressedGeometry(geo, i, shirtHex) {
+  const key = `${i}:${shirtHex ?? ''}`;
+  if (outfitGeo[key]) return outfitGeo[key];
   const g = geo.clone();
   g.computeBoundingBox();
   const bb = g.boundingBox, H = bb.max.y - bb.min.y, W = bb.max.x - bb.min.x;
   const p = g.attributes.position, col = new Float32Array(p.count * 3);
   const [shirt, pants, hair, skin] = OUTFITS[i % OUTFITS.length].map((c) => new THREE.Color(c));
+  if (shirtHex != null) shirt.setHex(shirtHex);
   const shoe = new THREE.Color(0x2a1d14);
   for (let k = 0; k < p.count; k++) {
     const y = (p.getY(k) - bb.min.y) / H, x = Math.abs(p.getX(k) - (bb.min.x + bb.max.x) / 2) / (W / 2);
@@ -40,16 +42,16 @@ function dressedGeometry(geo, i) {
     col.set([c.r, c.g, c.b], k * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return (outfitGeo[i] = g);
+  return (outfitGeo[key] = g);
 }
 const clip = (name) => src.clips.find((c) => c.name.endsWith(`|${name}`) || c.name === name);
 const _q = new THREE.Quaternion(), _e = new THREE.Euler();
 
-export function buildHuman(i = 0, height = 1.75) {
+export function buildHuman(i = 0, height = 1.75, shirtHex = null) {
   const model = cloneSkinned(src.scene);
   model.traverse((o) => {
     if (o.isMesh) {
-      o.geometry = dressedGeometry(o.geometry, i);
+      o.geometry = dressedGeometry(o.geometry, i, shirtHex);
       o.material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85 });
       o.castShadow = true;
       o.frustumCulled = false;
@@ -68,7 +70,12 @@ export function buildHuman(i = 0, height = 1.75) {
   model.traverse((o) => { if (o.isBone) bones[o.name.replace(/^mixamorig:?/, '')] = o; });
   const mixer = new THREE.AnimationMixer(model);
   const acts = {};
-  for (const n of ['Idle', 'Walk', 'Run', 'Working', 'Jump']) { const c = clip(n); if (c) acts[n] = mixer.clipAction(c); }
+  for (const n of ['Idle', 'Walk', 'Run', 'Working', 'Jump', 'Punch', 'Death']) {
+    const c = clip(n);
+    if (!c) continue;
+    acts[n] = mixer.clipAction(c);
+    if (n === 'Punch' || n === 'Death' || n === 'Jump') { acts[n].setLoop(THREE.LoopOnce, 1); acts[n].clampWhenFinished = true; }
+  }
   const h = { root, model, mixer, acts, bones, current: null, seated: false, height };
   play(h, 'Idle');
   mixer.update(Math.random() * 5);
@@ -178,4 +185,27 @@ export function createFarmPeople(scene, farm, heightAt, buildHorse, animateHorse
     }
   }
   return { update };
+}
+
+// ---------------------------------------------------------------- playing as a person
+export function buildHumanPlayer(shirtHex) {
+  const h = buildHuman(5, 1.75, shirtHex);
+  h.kind = 'human';
+  h.head = h.bones.Head;
+  h.mats = [];
+  h.root.traverse((o) => { if (o.isMesh && !h.mats.includes(o.material)) h.mats.push(o.material); });
+  return h;
+}
+// st: { dt, v, eating, lunge, dead }
+export function animateHumanPlayer(h, st) {
+  if (h.seated) play(h, 'Idle');
+  else if (st.dead) play(h, 'Death', 0.15);
+  else if (st.lunge > 0 && h.acts.Punch) { if (h.current !== h.acts.Punch) play(h, 'Punch', 0.1); }
+  else if (h.current === h.acts.Punch && h.current.isRunning()) { /* finish the punch */ }
+  else if (st.eating) play(h, 'Working');
+  else if (st.v > 4.5) play(h, 'Run');
+  else if (st.v > 0.2) play(h, 'Walk');
+  else play(h, 'Idle');
+  if (h.acts.Walk) h.acts.Walk.timeScale = Math.min(2, 0.4 + st.v / 2.5);
+  updateHuman(h, st.dt);
 }

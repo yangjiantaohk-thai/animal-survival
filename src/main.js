@@ -8,9 +8,10 @@ import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeR
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { createAmbient } from './ambient.js';
 import { createGrass } from './grass.js';
+import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './custom.js';
 import { newQuest, questText, createTreasures } from './quests.js';
 import { loadModels } from './gltfModels.js';
-import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople } from './people.js';
+import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople, play as playHuman } from './people.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -41,6 +42,7 @@ if (!save.v) {
   }
 }
 const MAX_LIVES = 10;
+if (save.owned && !save.owned.includes('human')) save.owned.unshift('human');
 const animalSave = (sp) => {
   const a = (save.animals[sp] ||= { level: 1, xp: 0, lives: MAX_LIVES, homes: {}, worlds: ['grassland'] });
   // saves from before 10 lives get the 5 extra lives once
@@ -49,6 +51,14 @@ const animalSave = (sp) => {
   return a;
 };
 const persist = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+// a new day: every animal gets all 10 lives back
+const today = new Date().toLocaleDateString('en-CA');
+let newDayLives = false;
+if (save.lastDay !== today) {
+  if (save.lastDay) for (const sp in save.animals) if (save.animals[sp].lives < 10) { save.animals[sp].lives = 10; newDayLives = true; }
+  save.lastDay = today;
+  localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+}
 const exploredStr = () => (save.explored[B.id] ||= '0'.repeat(GRID * GRID));
 
 // which world to build: a pending trip (after reload) or the last one played
@@ -398,7 +408,9 @@ function updateNpc(n, dt, pls) {
   let behaviour = 'wander', spd = s.speed * 0.3;
   // plant eaters run away when someone comes close (or always, if they were hurt)
   const scary = near && (near.s.diet === 'meat' || near.s.radius * near.scale > s.radius * 1.5);
-  if (s.ai === 'flee' && near && nd < 35 && (n.provoked > 0 || nd < (scary ? 20 : 13))) { behaviour = 'flee'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.6) * 0.95; }
+  if (n.scared > 0 && near) { behaviour = 'flee'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.6) * 0.95; }
+  // horses, donkeys and farm animals are used to people and stay calm around them
+  else if (s.ai === 'flee' && near && nd < 35 && !(near.s.human && (s.farm || MOUNTS.includes(n.sp)) && n.provoked <= 0) && (n.provoked > 0 || nd < (scary ? 20 : 13))) { behaviour = 'flee'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.6) * 0.95; }
   // meat eaters only chase whoever attacked them
   else if (s.ai === 'defend' && n.provoked > 0 && target && reachable(s, target) && Math.hypot(target.x - n.x, target.z - n.z) < 60) { behaviour = 'chase'; spd = (s.sprint || s.flySpeed || s.dash || s.speed * 1.5) * 0.85; }
 
@@ -610,7 +622,11 @@ function startGame(sp) {
   if (P.m) scene.remove(P.m.root);
   P.rider = null;
   P.sp = sp; P.s = SPECIES[sp];
-  P.m = buildModel(sp);
+  const cu = (save.custom ||= {})[sp];
+  P.m = buildModel(sp, { shirt: cu?.color });
+  P.rideSp = null; P.person = null;
+  if (sp !== 'human') applyCustom(P.m, cu, accSize(SPECIES[sp]));
+  else applyCustom(P.m, { acc: cu?.acc }, accSize(SPECIES[sp]));
   scene.add(P.m.root);
   const a = animalSave(sp);
   unlockWorlds(a, false);
@@ -636,10 +652,13 @@ function startGame(sp) {
   $('hud').classList.remove('hidden');
   $('worldLabel').textContent = `${B.emoji} ${nameOf(B)}`;
   setupButtons();
-  $('btnRider').classList.toggle('hidden', !(RIDEABLE.includes(sp) && P.m.kind === 'gltf' && hasHuman()));
+  $('btnRider').classList.toggle('hidden', !(sp !== 'human' && RIDEABLE.includes(sp) && P.m.kind === 'gltf' && hasHuman()));
+  $('btnRider').textContent = '🧑';
   if (save.riders?.[sp]) setRider(true);
+  if (newDayLives) { newDayLives = false; setTimeout(() => toast(t('newDay'), 'level'), 800); }
   if (!save.tutorialDone) startTutorial();
   else hideTutorial();
+  renderPowers();
   renderQuests();
   updateHud(true);
 }
@@ -677,7 +696,7 @@ function addXp(x) {
     P.maxHp = Math.round(P.s.hp * levelMult());
     P.hp = P.maxHp;
     toast(`${t('levelUp', { n: a.level })}  +${bonus} 🪙`, 'level');
-    setTimeout(() => questEvent('level'), 0);
+    setTimeout(() => { questEvent('level'); renderPowers(); }, 0);
     const after = stageOf(a.level);
     if (after !== before) setTimeout(() => toast(after === 'young' ? t('grewYoung') : t('grewAdult')), 900);
     unlockWorlds(a, true);
@@ -689,6 +708,7 @@ function die() {
   if (!P.alive) return;
   P.alive = false;
   P.flying = false; P.dive = null;
+  if (P.rideSp) dismount();
   sfx('die');
   if (P.lastHitBy && time - P.lastHitAt < 3) sendEvent({ t: 'ko', to: P.lastHitBy });
   const a = animalSave(P.sp);
@@ -732,7 +752,7 @@ function canEat() {
   if (P.s.diet === 'meat') return !!nearCarcass();
   const g = heightAt(P.x, P.z);
   if (P.s.type === 'land') return g > 1.2 && g < 40;
-  if (P.s.type === 'sky') return P.y - g < 1.5 && world.bushes.some((b) => Math.hypot(b.x - P.x, b.z - P.z) < 2.6);
+  if (P.s.type === 'sky' || P.sp === 'human') return P.y - g < 1.5 && world.bushes.some((b) => Math.hypot(b.x - P.x, b.z - P.z) < 2.6);
   return P.inWater && world.plants.some((p) => Math.hypot(p.x - P.x, p.z - P.z) < 2.5);
 }
 function canDrink() {
@@ -974,6 +994,7 @@ function updatePlayer(dt) {
     dt, v: P.speedNow, flying: P.flying || !!P.dive, diving: !!P.dive, swimming: s.type !== 'water' || P.inWater,
     eating: P.eatT > 0, lunge: P.lungeT > 0 ? 1 : 0, t: time,
   });
+  updateCustom(P.rideSp ? P.person : m);
 }
 
 // ================= camera =================
@@ -996,6 +1017,7 @@ function updateCamera(dt) {
     cy = Math.max(cy, heightAt(cx, cz) + 0.5);
     _v.set(cx, cy, cz);
     camera.position.lerp(_v, 1 - Math.exp(-10 * dt));
+    if (shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
     camera.lookAt(camTarget);
   }
   const under = camera.position.y < 0.05 && heightAt(camera.position.x, camera.position.z) < 0;
@@ -1099,7 +1121,7 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     }
   }
   ctx.font = `${Math.round(size / 13)}px sans-serif`;
-  for (const it of treasures.items) if (!it.got && Math.hypot(it.x - P.x, it.z - P.z) < 45) ctx.fillText('✨', (it.x - ox) * k, (it.z - oz) * k);
+  for (const it of treasures.items) if (!it.got && (eyeT > 0 || Math.hypot(it.x - P.x, it.z - P.z) < 45)) ctx.fillText('✨', clamp((it.x - ox) * k, 8, size - 8), clamp((it.z - oz) * k, 8, size - 8));
   for (const f of waterSpot ? [...foodSpots, waterSpot] : foodSpots) {
     const fx2 = (f.x - ox) * k, fz2 = (f.z - oz) * k;
     if (fx2 > 0 && fz2 > 0 && fx2 < size && fz2 < size) ctx.fillText(FOOD_ICON[f.kind][0], fx2, fz2);
@@ -1162,6 +1184,11 @@ function updateHud(force) {
   setBar('stamBar', P.stamina);
   $('lives').textContent = '❤️'.repeat(a.lives) + '🖤'.repeat(Math.max(0, MAX_LIVES - a.lives));
   $('coinNum').textContent = save.coins;
+  if (P.sp === 'human') {
+    const can = !!P.rideSp || !!nearMount();
+    $('btnRider').classList.toggle('hidden', !can);
+    $('btnRider').textContent = P.rideSp ? '⬇️' : '🐎';
+  }
   updateNetBadge();
 
   const act = $('btnAct');
@@ -1248,12 +1275,21 @@ function onPeerState(m) {
     return;
   }
   let p = peers.get(m.id);
-  if (!p || p.away || p.sp !== m.sp || !p.m) {
+  const look = `${m.sp}|${m.rd || ''}|${JSON.stringify(m.cu || {})}`;
+  if (!p || p.away || p.sp !== m.sp || !p.m || p.look !== look) {
     const announce = !p;
     if (p) removePeer(p, false);
-    p = { id: m.id, sp: m.sp, x: m.x, y: m.y, z: m.z, yaw: m.r };
-    if (SPECIES[m.sp]) {
-      p.m = buildModel(m.sp);
+    p = { id: m.id, sp: m.sp, x: m.x, y: m.y, z: m.z, yaw: m.r, look };
+    if (m.rd && SPECIES[m.rd]) {
+      // a friend riding a horse: the horse with the person on its back
+      p.m = buildModel(m.rd);
+      p.person = buildModel('human', { shirt: m.cu?.color });
+      applyCustom(p.person, { acc: m.cu?.acc }, 0.3);
+      seatOn(p.person, p.m);
+      scene.add(p.m.root);
+    } else if (SPECIES[m.sp]) {
+      p.m = buildModel(m.sp, { shirt: m.cu?.color });
+      applyCustom(p.m, m.sp === 'human' ? { acc: m.cu?.acc } : m.cu, accSize(SPECIES[m.sp]));
       scene.add(p.m.root);
     }
     p.tag = textSprite(m.n, 'rgba(30,90,200,.75)');
@@ -1302,6 +1338,7 @@ function onPeerEvent(m) {
   }
   if (m.t === 'npcBite' && m.to === net.id && P.alive && P.sp) { damagePlayer(Math.min(80, Number(m.dmg) || 0)); return; }
   if (m.t === 'npcKill' && m.to === net.id && P.sp) { rewardKill(m.sp); return; }
+  if (m.t === 'npcTake' && npcOwner) { const n = npcs.find((q) => q.nid === m.nid); if (n) removeNpc(n); return; }
   if (m.t === 'npcEat' && npcOwner) { const n = npcs.find((q) => q.nid === m.nid); if (n) n.meat -= Number(m.amt) || 0; return; }
   if (m.t === 'ko' && m.to === net.id) {
     save.coins += 15;
@@ -1330,7 +1367,7 @@ function netTick(dt) {
   sendT = playing ? 0.1 : 1;
   if (!P.sp) return;
   sendState({
-    n: save.nick || 'Player', sp: P.sp, w: B.id,
+    n: save.nick || 'Player', sp: P.sp, w: B.id, rd: P.rideSp || undefined, cu: save.custom?.[P.sp],
     x: +P.x.toFixed(2), y: +P.y.toFixed(2), z: +P.z.toFixed(2), r: +P.yaw.toFixed(2),
     v: +P.speedNow.toFixed(1), f: P.flying ? 1 : 0, d: P.dive ? 1 : 0, e: P.eatT > 0 ? 1 : 0, l: P.lungeT > 0 ? 1 : 0,
     s: +P.scale.toFixed(2), hp: Math.round(P.hp), mx: P.maxHp, a: P.alive ? 1 : 0, sw: P.s.type !== 'water' || P.inWater ? 1 : 0,
@@ -1350,6 +1387,8 @@ function updatePeers(dt) {
     r.scale.setScalar(p.s || 1);
     r.rotation.z = p.a || p.m.kind === 'gltf' ? 0 : Math.PI / 2;
     r.rotation.x = p.d ? 0.7 : 0;
+    if (p.person) updateHuman(p.person, dt);
+    updateCustom(p.person || p.m);
     animate(p.m, { dt, dead: !p.a, v: p.v || 0, flying: !!(p.f || p.d), diving: !!p.d, swimming: !!p.sw, eating: !!p.e, lunge: p.l ? 1 : 0, t: time });
     const h = peerHeight(p);
     p.tag.position.set(p.x, p.y + h + 0.35, p.z);
@@ -1664,6 +1703,198 @@ function updateVoiceUi() {
 }
 voice.onChange = updateVoiceUi;
 
+
+// ================= powers =================
+// Two special powers per kind of animal. The first unlocks at Lv 2, the second at Lv 4.
+const POWERS = {
+  sky: [{ id: 'gust', lv: 2, cd: 8, icon: '🌪️' }, { id: 'eye', lv: 4, cd: 30, icon: '👁️' }],
+  land: [{ id: 'roar', lv: 2, cd: 12, icon: '📢' }, { id: 'stomp', lv: 4, cd: 10, icon: '💥' }],
+  water: [{ id: 'shield', lv: 2, cd: 15, icon: '🫧' }, { id: 'whirl', lv: 4, cd: 14, icon: '🌀' }],
+  human: [{ id: 'roar', lv: 2, cd: 12, icon: '📢' }, { id: 'eye', lv: 4, cd: 30, icon: '👁️' }],
+};
+const powerCd = {};
+let eyeT = 0, shieldT = 0, whirlT = 0;
+let shieldMesh = null;
+const powerSet = () => POWERS[P.sp === 'human' ? 'human' : P.s.type];
+
+function npcsNear(r) {
+  return npcs.filter((n) => !n.dead && Math.hypot(n.x - P.x, n.z - P.z) < r + n.s.radius && Math.abs(n.y - P.y) < r);
+}
+function usePower(i) {
+  if (!P.alive || mode !== 'play') return;
+  const pw = powerSet()[i];
+  const a = animalSave(P.sp);
+  if (a.level < pw.lv) { toast(t('powerLocked', { n: pw.lv })); return; }
+  if ((powerCd[pw.id] || 0) > 0) return;
+  powerCd[pw.id] = pw.cd;
+  const atk = P.s.atk * levelMult();
+  toast(`${pw.icon} ${t('pw_' + pw.id)}`);
+  if (pw.id === 'gust') {
+    // a blast of wind in front: pushes animals away and hurts them a little
+    sfx('dash');
+    const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+    for (const n of npcsNear(12)) {
+      const dx = n.x - P.x, dz = n.z - P.z, d = Math.hypot(dx, dz) || 1;
+      if ((dx * fx + dz * fz) / d < 0.3) continue;
+      hitNpc(n, atk * 0.6);
+      if (npcOwner) { const kx = n.x + (dx / d) * 5, kz = n.z + (dz / d) * 5; if (validFor(n.s, kx, kz) && (!n.pen || inPen(n.pen, kx, kz))) { n.x = kx; n.z = kz; } }
+    }
+  } else if (pw.id === 'eye') {
+    // eagle eye: for 20 s the minimap shows every golden star and food far away
+    eyeT = 20;
+    sfx('discover');
+  } else if (pw.id === 'roar') {
+    // everything nearby runs away; meat eaters stop chasing
+    call('roar', 1);
+    for (const n of npcsNear(20)) { n.scared = 7; if (npcOwner) n.provoked = 0; }
+  } else if (pw.id === 'stomp') {
+    sfx('hit');
+    shake = 0.5;
+    for (const n of npcsNear(7)) hitNpc(n, atk * 1.5);
+  } else if (pw.id === 'shield') {
+    shieldT = 5;
+    sfx('splash');
+  } else if (pw.id === 'whirl') {
+    whirlT = 3;
+    sfx('dash');
+  }
+  renderPowers();
+}
+let shake = 0;
+function updatePowers(dt) {
+  for (const k in powerCd) powerCd[k] = Math.max(0, powerCd[k] - dt);
+  eyeT = Math.max(0, eyeT - dt);
+  shieldT = Math.max(0, shieldT - dt);
+  if (shieldT > 0) P.invuln = Math.max(P.invuln, 0.1);
+  if (!shieldMesh) {
+    shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshStandardMaterial({ color: 0x9ad8ff, transparent: true, opacity: 0.3, roughness: 0.1, depthWrite: false }));
+    scene.add(shieldMesh);
+  }
+  shieldMesh.visible = shieldT > 0 && !!P.sp;
+  if (shieldMesh.visible) { const r = 0.9 + P.s.radius * P.scale * 1.6; shieldMesh.scale.setScalar(r * (1 + Math.sin(time * 6) * 0.03)); shieldMesh.position.set(P.x, P.y + r * 0.5, P.z); }
+  if (whirlT > 0) {
+    whirlT -= dt;
+    for (const n of npcsNear(12)) {
+      if (npcOwner) { const dx = P.x - n.x, dz = P.z - n.z, d = Math.hypot(dx, dz) || 1; const nx = n.x + (dx / d) * 4 * dt, nz = n.z + (dz / d) * 4 * dt; if (validFor(n.s, nx, nz)) { n.x = nx; n.z = nz; } }
+      n.whirlHit = (n.whirlHit || 0) - dt;
+      if (n.whirlHit <= 0) { n.whirlHit = 0.8; hitNpc(n, P.s.atk * levelMult() * 0.5); }
+    }
+  }
+  for (const n of npcs) if (n.scared > 0) n.scared -= dt;
+  shake = Math.max(0, shake - dt);
+  if (P.sp && mode === 'play') renderPowersCd();
+}
+function renderPowers() {
+  if (!P.sp) return;
+  const a = animalSave(P.sp);
+  powerSet().forEach((pw, i) => {
+    const b = $(`btnPower${i}`);
+    b.classList.remove('hidden');
+    b.classList.toggle('locked', a.level < pw.lv);
+    b.querySelector('.ic').textContent = a.level < pw.lv ? '🔒' : pw.icon;
+    b.title = t('pw_' + pw.id);
+  });
+}
+function renderPowersCd() {
+  powerSet().forEach((pw, i) => {
+    const cd = powerCd[pw.id] || 0;
+    const el = $(`btnPower${i}`).querySelector('.cd');
+    el.style.height = `${(cd / pw.cd) * 100}%`;
+    el.textContent = cd > 0 ? Math.ceil(cd) : '';
+  });
+}
+
+// ================= riding (playing as a person) =================
+const MOUNTS = ['horse', 'whiteHorse', 'donkey', 'zebra'];
+const accSize = (s) => (s.human ? 0.3 : Math.max(0.28, s.radius * 0.55 + 0.12));
+function nearMount() {
+  let best = null, bd = 1e9;
+  for (const n of npcs) {
+    if (n.dead || !MOUNTS.includes(n.sp)) continue;
+    const d = Math.hypot(n.x - P.x, n.z - P.z);
+    if (d < 3.4 + n.s.radius && d < bd) { bd = d; best = n; }
+  }
+  return best;
+}
+function mountUp(n) {
+  const sp = n.sp;
+  removeNpc(n);
+  if (!npcOwner) sendEvent({ t: 'npcTake', nid: n.nid }); // ask the animal-runner to remove it
+  const horse = buildModel(sp);
+  scene.add(horse.root);
+  P.person = P.m;
+  P.person.root.parent?.remove(P.person.root);
+  seatOn(P.person, horse);
+  P.m = horse; P.rider = P.person; P.rideSp = sp; P.s = SPECIES[sp];
+  P.x = n.x; P.z = n.z; P.yaw = n.yaw;
+  sfx('flap');
+  toast(t('mounted', { name: nameOf(SPECIES[sp]) }));
+  setupButtons();
+}
+function dismount() {
+  const sp = P.rideSp;
+  if (!sp) return;
+  scene.remove(P.m.root);
+  const h = P.person;
+  h.root.parent?.remove(h.root);
+  h.seated = false;
+  h.root.position.set(0, 0, 0);
+  scene.add(h.root);
+  P.m = h; P.rider = null; P.person = null; P.rideSp = null; P.s = SPECIES.human;
+  // the horse stays where you got off
+  const x = P.x + Math.cos(P.yaw) * 1.8, z = P.z - Math.sin(P.yaw) * 1.8;
+  if (npcOwner) { const n = spawnNpc(sp, { x: P.x, z: P.z }); if (n) n.yaw = P.yaw; }
+  if (validFor(SPECIES.human, x, z)) { P.x = x; P.z = z; P.y = heightAt(x, z); }
+  setupButtons();
+}
+
+// ================= customise =================
+let cuSp = null;
+function openCustomize() {
+  cuSp = P.sp;
+  mode = 'custom';
+  showScreen('customize');
+  renderCustomize();
+}
+function renderCustomize() {
+  const cu = ((save.custom ||= {})[cuSp] ||= { color: null, acc: 'none' });
+  $('cuTitle').textContent = `${SPECIES[cuSp].emoji} ${nameOf(SPECIES[cuSp])}`;
+  $('cuColorLabel').textContent = cuSp === 'human' ? t('cuShirt') : t('cuColor');
+  const cb = $('cuColors');
+  cb.innerHTML = '';
+  for (const c of COLORS) {
+    const b = document.createElement('button');
+    b.className = `sw ${cu.color === c ? 'on' : ''}`;
+    if (c == null) { b.textContent = '↺'; b.title = t('cuOriginal'); } else b.style.background = `#${c.toString(16).padStart(6, '0')}`;
+    b.addEventListener('click', () => { cu.color = c; applyCustomNow(); });
+    cb.appendChild(b);
+  }
+  const ab = $('cuAcc');
+  ab.innerHTML = '';
+  for (const a of ACCESSORIES) {
+    const b = document.createElement('button');
+    b.className = `acc ${cu.acc === a ? 'on' : ''}`;
+    b.textContent = ACC_ICON[a];
+    b.addEventListener('click', () => { cu.acc = a; applyCustomNow(); });
+    ab.appendChild(b);
+  }
+}
+function applyCustomNow() {
+  persist();
+  sfx('click');
+  const cu = save.custom[cuSp];
+  if (cuSp === 'human' && !P.rideSp) {
+    // the shirt colour is painted into the person model: rebuild it
+    const old = P.m;
+    scene.remove(old.root);
+    P.m = buildModel('human', { shirt: cu.color });
+    scene.add(P.m.root);
+    applyCustom(P.m, { acc: cu.acc }, accSize(SPECIES.human));
+  } else if (cuSp === 'human' && P.person) applyCustom(P.person, { acc: cu.acc }, accSize(SPECIES.human));
+  else applyCustom(P.m, cu, accSize(P.s));
+  renderCustomize();
+}
+
 // ================= quests =================
 function questCtx() {
   return {
@@ -1780,7 +2011,7 @@ function updateTutorial(dt) {
 }
 
 // ================= screens: start, shop, worlds =================
-const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen', 'friends', 'switcher'];
+const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen', 'friends', 'switcher', 'customize'];
 function showScreen(id) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
   $('soundBtn2').textContent = `${isMuted() ? '🔇' : '🔊'} ${t('sound')}`;
@@ -1910,7 +2141,12 @@ function bindHold(id, on, off) {
   el.addEventListener('pointerleave', up);
 }
 bindHold('btnAttack', attack);
-$('btnRider').addEventListener('click', () => { setRider(!P.rider); toast(P.rider ? t('riderOn') : t('riderOff')); });
+bindHold('btnPower0', () => usePower(0));
+bindHold('btnPower1', () => usePower(1));
+$('btnRider').addEventListener('click', () => {
+  if (P.sp === 'human') { if (P.rideSp) dismount(); else { const n = nearMount(); if (n) mountUp(n); } return; }
+  setRider(!P.rider); toast(P.rider ? t('riderOn') : t('riderOff'));
+});
 bindHold('btnAct', doAct);
 bindHold('btnSpecial', () => { if (P.s.type === 'land') { input.sprint = true; sfx('dash'); } else doSpecial(); }, () => { input.sprint = false; });
 bindHold('btnUp', () => (input.up = true), () => (input.up = false));
@@ -1981,6 +2217,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') doSpecial();
   if (e.code === 'ShiftLeft' && P.s.type === 'land') input.sprint = true;
   if (e.code === 'KeyM') openMap();
+  if (e.code === 'Digit1') usePower(0);
+  if (e.code === 'Digit2') usePower(1);
 });
 addEventListener('keyup', (e) => {
   input.keys[e.code] = false;
@@ -2110,6 +2348,8 @@ function renderSwitcher() {
   }
 }
 $('switchBtn').addEventListener('click', openSwitcher);
+$('customBtn').addEventListener('click', openCustomize);
+$('cuDone').addEventListener('click', () => { mode = 'play'; showScreen(null); });
 $('questHead').addEventListener('click', () => $('quests').classList.toggle('closed'));
 $('switchBack').addEventListener('click', () => { mode = 'play'; showScreen(null); });
 
@@ -2143,6 +2383,7 @@ function loop() {
   ambient.update(time, dt, P.sp ? P.x : camera.position.x, P.sp ? P.z : camera.position.z);
   homeBeacon.material.opacity = 0.16 + Math.sin(time * 3) * 0.06;
 
+  if (P.sp && mode === 'play') updatePowers(dt);
   if (P.sp && (mode === 'play' || mode === 'dead')) {
     const lx = P.x, lz = P.z;
     updatePlayer(dt);

@@ -103,6 +103,16 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - 📜 Quests: three goals always on screen (top left, tap to fold): eat, drink, travel, sprint/fly/swim, defeat a certain animal, defeat any animals, discover places, find your home, find golden stars, level up. Each pays coins and XP and is replaced by a new one. Quests are kept per world.
 - ✨ Golden stars: 8 hidden in every world (some on hill and mountain tops, one near the landmark), each with a light beam you can see from far away and a ✨ on the minimap when close. +25 coins each, +300 for finding all 8 in a world.
 
+**Update 4.1 (feedback: "10 hearts back every day", "more powers", "customise your avatar", "choose to be human")**
+- ❤️ New day, new lives: the first time you play each day, every animal gets all 10 lives back.
+- ⚡ Powers (orange buttons next to the action buttons, keys 1 / 2): two per kind of animal, the first unlocks at Lv 2 and the second at Lv 4, each with a cooldown.
+  - Birds: 🌪️ Wind Gust (blows animals in front away and hurts them), 👁️ Eagle Eye (20 s: every golden star shows on the map).
+  - Land animals: 📢 Roar (everything nearby runs away), 💥 Ground Stomp (hits everything around you; the screen shakes).
+  - Water animals: 🫧 Bubble Shield (5 s of no damage), 🌀 Whirlpool (pulls animals in and hurts them).
+  - Person: 📢 Roar and 👁️ Eagle Eye.
+- 🎨 Customise (button top right): body colour (or shirt colour for the person) and an accessory (crown, cap, party hat, flower, bow, scarf, sunglasses). Saved per animal, and friends see it.
+- 🧑 Play as a person (free, in "Your animals"): walk, run, punch, eat berries. Walk up to a horse, white horse, donkey or zebra and tap 🐎 to ride it (you get the horse's speed and kick); tap ⬇️ to get off and the horse stays there. Horses and farm animals are calm around people. Friends see you riding.
+
 ## Coming next
 
 - More ideas from the feedback form
