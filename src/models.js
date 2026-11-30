@@ -520,6 +520,9 @@ function fish(o) {
   if (o.patch) for (const s of [-1, 1]) part(G.sph, plain(o.patch, 0.3), [s * 0.17 * S, hgt * 0.3, 0.36 * S * Lg], [0.05 * S, 0.06 * S, 0.13 * S], body);
   const eyeZ = 0.42 * S * Lg;
   eyePair(body, 0.17 * S, hgt * 0.25, eyeZ, 0.065 * S, mammal ? 0x111111 : 0xd9b44a, mammal ? null : 0x050505, 1.4);
+  const head = new THREE.Object3D();
+  head.position.set(0, hgt * 0.4, eyeZ);
+  body.add(head);
   if (!mammal) for (const s of [-1, 1]) part(G.sph, plain(0x000000, 0.8), [s * 0.2 * S, 0, eyeZ - 0.15 * S], [0.01 * S, hgt * 0.65, 0.04 * S], body); // gill line
   part(G.sph, plain(0x2a1a14, 0.6), [0, -hgt * 0.15, 0.55 * S * Lg], [0.08 * S, 0.035 * S, 0.03 * S], body); // mouth
 
@@ -553,7 +556,7 @@ function fish(o) {
     if (mammal) part(G.body, mB, [s * 0.16 * S, 0, -0.14 * S], [0.22 * S, 0.035 * S, 0.14 * S], tail, [0, s * -0.55, 0]);
     else part(G.sph, finMat, [0, s * 0.13 * S, -0.2 * S], [0.015 * S, o.fancy ? 0.3 * S : 0.2 * S, 0.27 * S], tail, [s * 0.6, 0, 0]);
   }
-  return { kind: 'fish', root, body, rear, tail, pecs, phase: Math.random() * 6 };
+  return { kind: 'fish', root, body, head, rear, tail, pecs, phase: Math.random() * 6 };
 }
 
 // type: sky / land / water.  diet: plant / meat.

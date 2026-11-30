@@ -2,14 +2,25 @@
 import * as THREE from 'three';
 
 export const COLORS = [null, 0xffffff, 0x222222, 0x8b5a2b, 0xd2691e, 0xf2c14e, 0xe63946, 0xff8fab, 0x7b2cbf, 0x3a86ff, 0x2a9d8f, 0x70c050];
-export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses', 'farmCap', 'flightGoggles'];
-export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️', farmCap: '🤠', flightGoggles: '🥽' };
+export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses', 'farmCap', 'flightGoggles', 'pearlCrown'];
+export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️', farmCap: '🤠', flightGoggles: '🥽', pearlCrown: '🦪' };
 
 const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, ...extra });
 
 function makeAccessory(id) {
   const g = new THREE.Group();
-  if (id === 'crown') {
+  if (id === 'pearlCrown') {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.075, 8, 20), mat(0x70dac6));
+    band.rotation.x = -Math.PI / 2;
+    g.add(band);
+    const pearl = mat(0xffeed9, { roughness: 0.25, emissive: 0x573053 });
+    const bead = new THREE.SphereGeometry(0.12, 12, 8);
+    for (const angle of [-Math.PI / 3, 0, Math.PI / 3]) {
+      const gem = new THREE.Mesh(bead, pearl);
+      gem.position.set(0.34 * Math.sin(angle), angle === 0 ? 0.21 : 0.13, 0.34 * Math.cos(angle));
+      g.add(gem);
+    }
+  } else if (id === 'crown') {
     const gold = mat(0xffd23f, { metalness: 0.7, roughness: 0.25, emissive: 0x4a3000 });
     g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.35, 16, 1, true), gold));
     for (let i = 0; i < 6; i++) {
