@@ -4,8 +4,10 @@
 // (WeChat etc.) or copies the text so it can be pasted into a chat.
 import { t } from './i18n.js';
 
-export const FEEDBACK_URL = 'https://formsubmit.co/ajax/yangjiantao.hk@gmail.com';
-const VERSION = '2.1';
+// Keep children's writing on their device until they deliberately share it
+// with a parent. Set this only when a consent-aware first-party service exists.
+export const FEEDBACK_URL = '';
+const VERSION = '4.2';
 
 const $ = (id) => document.getElementById(id);
 let rating = '';
