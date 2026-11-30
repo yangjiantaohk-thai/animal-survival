@@ -1,41 +1,111 @@
-// Quests: always three small goals on screen. Finishing one pays coins + XP and a new one appears.
+// Each board has one recommended quest and two optional quests.
 // Treasures: eight glowing golden stars hidden in every world.
 import * as THREE from 'three';
 import { mulberry32 } from './noise.js';
 
 // ---------------------------------------------------------------- quests
-// ctx: { biome, species (player), save, worldNpcs (species ids in this world), zonesLeft, homeFound, t, nameOf, SPECIES }
-export function newQuest(ctx, avoid = []) {
-  const r = Math.random;
-  const pool = [];
-  const s = ctx.species;
-  pool.push({ k: 'eat', n: 3 + Math.floor(r() * 4) });
-  if (s.type !== 'water') pool.push({ k: 'drink', n: 2 + Math.floor(r() * 3) });
-  pool.push({ k: 'move', n: 300 + Math.floor(r() * 5) * 100 });
-  const prey = ctx.worldNpcs.filter((sp) => ctx.SPECIES[sp] && (ctx.SPECIES[sp].type === s.type || (s.type === 'sky' && ctx.SPECIES[sp].type === 'land')));
-  if (prey.length) {
-    const sp = prey[Math.floor(r() * prey.length)];
-    pool.push({ k: 'hunt', sp, n: 1 + Math.floor(r() * 3) });
+const MOVEMENT = { sky: 'fly', water: 'swim', land: 'sprint' };
+
+function eligiblePrey(ctx, sp) {
+  const type = ctx.SPECIES[sp]?.type;
+  return type === ctx.type || (ctx.type === 'sky' && type === 'land');
+}
+
+export function questAvailable(q, ctx) {
+  switch (q.k) {
+    case 'eat': case 'move': return true;
+    case 'drink': return ctx.type !== 'water';
+    case 'sprint': case 'fly': case 'swim': return q.k === MOVEMENT[ctx.type];
+    case 'hunt': return ctx.worldNpcs.includes(q.sp) && eligiblePrey(ctx, q.sp);
+    case 'huntAny': return ctx.worldNpcs.some((sp) => eligiblePrey(ctx, sp));
+    case 'discover': return ctx.type !== 'water' && ctx.zonesLeft > 0;
+    case 'treasure': return ctx.type !== 'water' && ctx.treasuresLeft > 0;
+    case 'home': return !ctx.homeFound;
+    case 'level': return ctx.level < 30;
+    default: return false;
   }
-  pool.push({ k: 'huntAny', n: 3 + Math.floor(r() * 3) });
-  if (ctx.zonesLeft > 0) pool.push({ k: 'discover', n: Math.min(ctx.zonesLeft, 1 + Math.floor(r() * 2)) });
-  if (!ctx.homeFound) pool.push({ k: 'home', n: 1 });
-  if (ctx.treasuresLeft > 0) pool.push({ k: 'treasure', n: Math.min(ctx.treasuresLeft, 1 + Math.floor(r() * 2)) });
-  pool.push({ k: 'level', n: 1 });
-  if (s.type === 'sky') pool.push({ k: 'fly', n: 30 + Math.floor(r() * 4) * 10 });
-  if (s.type === 'water') pool.push({ k: 'swim', n: 200 + Math.floor(r() * 4) * 100 });
-  if (s.type === 'land') pool.push({ k: 'sprint', n: 150 + Math.floor(r() * 4) * 50 });
-  const choices = pool.filter((q) => !avoid.includes(q.k));
-  const q = choices[Math.floor(r() * choices.length)] || pool[0];
-  const base = { eat: 15, drink: 12, move: 15, hunt: 25, huntAny: 30, discover: 30, home: 40, treasure: 35, level: 30, fly: 20, swim: 20, sprint: 20 }[q.k];
+}
+
+export function questMatches(q, k, target, type, SPECIES) {
+  if (q.k !== k || (q.sp && q.sp !== target)) return false;
+  return k !== 'huntAny' || type !== 'water' || SPECIES[target]?.type === 'water';
+}
+
+function recommendationOrder(ctx) {
+  return [
+    ...(ctx.thirst < 50 ? ['drink'] : []),
+    ...(ctx.hunger < 50 ? ['eat'] : []),
+    ...(ctx.homeDistance <= 30 ? ['home'] : []),
+    MOVEMENT[ctx.type], 'eat', 'drink', 'move',
+  ];
+}
+
+export function recommendedQuest(list, ctx) {
+  for (const k of recommendationOrder(ctx)) {
+    const quest = list.find((q) => q.k === k);
+    if (quest) return quest;
+  }
+  return list[0];
+}
+
+function newQuest(ctx, list, recommended, previous) {
+  const r = Math.random;
+  const prey = ctx.worldNpcs.filter((sp) => eligiblePrey(ctx, sp));
+  const candidates = [
+    { k: 'eat', n: 2 }, { k: 'drink', n: 1 }, { k: 'move', n: 100 },
+    { k: 'sprint', n: 60 }, { k: 'fly', n: 10 }, { k: 'swim', n: 60 },
+    { k: 'home', n: 1 }, { k: 'level', n: 1 },
+    { k: 'discover', n: 1 }, { k: 'treasure', n: 1 },
+    { k: 'hunt', n: 1, sp: prey[Math.floor(r() * prey.length)] },
+    { k: 'huntAny', n: 2 },
+  ];
+  const available = candidates.filter((q) => questAvailable(q, ctx) && !list.some((old) => old.k === q.k));
+  const alternatives = available.filter((q) => q.k !== previous);
+  const choices = alternatives.length ? alternatives : available;
+  const q = (recommended && recommendedQuest(choices, ctx)) || choices[Math.floor(r() * choices.length)];
+  const base = { eat: 8, drink: 6, move: 8, hunt: 25, huntAny: 20, discover: 20, home: 40, treasure: 25, level: 30, fly: 12, swim: 12, sprint: 12 }[q.k];
   q.p = 0;
   q.coins = base + Math.round(base * 0.15 * q.n * (q.k === 'move' || q.k === 'swim' || q.k === 'sprint' ? 0.01 : 1));
   q.xp = base + 10;
   return q;
 }
 
-export function questText(q, t, nameOf, SPECIES) {
+export function fillQuestBoard(list, ctx, previous) {
+  while (list.length < 3) {
+    const hasQuickQuest = list.some((q) => recommendationOrder(ctx).includes(q.k));
+    list.push(newQuest(ctx, list, !hasQuickQuest, previous));
+  }
+  return list;
+}
+
+export function prepareQuestBoard(save, world, ctx) {
+  const worldBoards = ((save.questBoards ||= {})[world] ||= {});
+  const list = (worldBoards[ctx.type] ||= []);
+  const legacy = save.quests?.[world];
+  // Use remaining world objectives to validate a saved board when entering the world.
+  // During play, completion events run before any replacement is selected.
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (!questAvailable(list[i], ctx)) list.splice(i, 1);
+  }
+  if (legacy) {
+    for (const q of [...legacy]) {
+      if (list.length === 3) break;
+      if (!questAvailable(q, ctx) || list.some((old) => old.k === q.k)) continue;
+      legacy.splice(legacy.indexOf(q), 1);
+      // Older "any animal" progress cannot be attributed to aquatic prey.
+      list.push(ctx.type === 'water' && q.k === 'huntAny' ? { ...q, p: 0 } : q);
+    }
+  }
+  for (const q of list) {
+    if (q.k === 'discover') q.n = Math.min(q.n, q.p + ctx.zonesLeft);
+    if (q.k === 'treasure') q.n = Math.min(q.n, q.p + ctx.treasuresLeft);
+  }
+  return fillQuestBoard(list, ctx);
+}
+
+export function questText(q, t, nameOf, SPECIES, type) {
   const name = q.sp ? nameOf(SPECIES[q.sp]) : '';
+  if (q.k === 'huntAny' && type === 'water') return t('q_huntWater');
   return t(`q_${q.k}`, { n: q.n, name });
 }
 

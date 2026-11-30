@@ -237,7 +237,7 @@ html, body, #hud, canvas { touch-action: none; }
 #swWorlds button.locked { opacity: .5; }
 
 #quests { position: absolute; left: calc(10px + env(safe-area-inset-left)); top: calc(150px + env(safe-area-inset-top)); width: 210px; background: rgba(15,25,18,.45); border-radius: 12px; padding: 6px 9px; font-size: 12px; pointer-events: auto; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-#questHead { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#questHead { display: flex; gap: 6px; align-items: center; width: 100%; padding: 2px 0; background: transparent; }
 #questHead .tog { margin-left: auto; }
 #quests.closed #questList { display: none; }
 #quests.closed .tog { transform: rotate(-90deg); }
@@ -250,6 +250,8 @@ html, body, #hud, canvas { touch-action: none; }
 #farmRideDetails { font-variant-numeric: tabular-nums; }
 #farmRideAction { min-height: 44px; margin-top: 4px; padding: 4px 10px; border-radius: 10px; background: #f9df92; color: #35260e; font-weight: 700; }
 #questList div { position: relative; margin-top: 4px; padding: 3px 6px; background: rgba(255,255,255,.12); border-radius: 7px; display: flex; gap: 6px; overflow: hidden; }
+#questList small { display: block; margin-top: 6px; color: #efdfb5; font-weight: 700; }
+#questList .recommended { border: 1px solid rgba(255,224,130,.65); }
 #questList .qt { flex: 1; z-index: 1; }
 #questList .qp { z-index: 1; font-weight: 700; color: #ffe082; }
 #questList i { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(120,200,90,.35); }

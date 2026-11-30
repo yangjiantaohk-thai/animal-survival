@@ -9,7 +9,7 @@ import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount 
 import { createAmbient } from './ambient.js';
 import { createGrass } from './grass.js';
 import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './custom.js';
-import { newQuest, questText, createTreasures } from './quests.js';
+import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommendedQuest, createTreasures } from './quests.js';
 import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS } from './farm-ride.js';
 import { createFlightCourse, FLIGHT_RINGS, FLIGHT_RING_RADIUS, FLIGHT_START } from './flight-course.js';
 import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS, TREASURE_BEACON } from './fish-treasure.js';
@@ -597,7 +597,7 @@ function rewardKill(sp, at) {
   addXp(s.xp || 0);
   tutEvent('attack');
   questEvent('hunt', 1, sp);
-  questEvent('huntAny');
+  questEvent('huntAny', 1, sp);
   persist();
 }
 
@@ -654,6 +654,7 @@ function startGame(sp) {
   }
   save.lastBiome = B.id;
   save.lastAnimal = sp;
+  activeQuests = prepareQuestBoard(save, B.id, questCtx());
   if (room?.host && net.status === 'on') setRoom({ world: B.id, pvp: !!net.room?.pvp });
   persist();
   mode = 'play';
@@ -695,7 +696,8 @@ function unlockWorlds(a, announce) {
 }
 
 function addXp(x) {
-  const a = animalSave(P.sp);
+  const species = P.sp;
+  const a = animalSave(species);
   a.xp += x;
   while (a.xp >= xpNeed(a.level) && a.level < 30) {
     a.xp -= xpNeed(a.level);
@@ -706,7 +708,11 @@ function addXp(x) {
     P.maxHp = Math.round(P.s.hp * levelMult());
     P.hp = P.maxHp;
     toast(`${t('levelUp', { n: a.level })}  +${bonus} 🪙`, 'level');
-    setTimeout(() => { questEvent('level'); renderPowers(); }, 0);
+    setTimeout(() => {
+      if (P.sp !== species) return;
+      questEvent('level');
+      renderPowers();
+    }, 0);
     const after = stageOf(a.level);
     if (after !== before) setTimeout(() => toast(after === 'young' ? t('grewYoung') : t('grewAdult')), 900);
     unlockWorlds(a, true);
@@ -841,6 +847,7 @@ function attack() {
 function updatePlayer(dt) {
   const s = P.s, m = P.m;
   const a = animalSave(P.sp);
+  P.sprinting = false;
   P.scale += (scaleOf(a.level) - P.scale) * Math.min(1, dt * 1.5);
 
   if (!P.alive) {
@@ -874,6 +881,7 @@ function updatePlayer(dt) {
   let usingStamina = false;
 
   if (s.type === 'land' && input.sprint && mag > 0.2 && P.stamina > 0 && !P.inWater) {
+    P.sprinting = true;
     speed = s.sprint * (0.8 + 0.2 * grow);
     P.stamina -= 22 * dt;
     usingStamina = true;
@@ -1196,6 +1204,7 @@ function updateHud(force) {
   hudT -= 1 / 60;
   if (hudT > 0 && !force) return;
   hudT = 0.1;
+  if (!adventureActive() && recommendedQuest(activeQuests, questHints()) !== lastRecommendedQuest) renderQuests();
   const a = animalSave(P.sp);
   $('lvText').textContent = `${P.s.emoji} ${t('lv')} ${a.level} · ${t(stageOf(a.level))}`;
   setBar('xpBar', (a.xp / xpNeed(a.level)) * 100);
@@ -1645,10 +1654,11 @@ function updateFood(dt) {
     m.material.opacity = dist < 2.5 ? 0.45 : 1;
   });
 
-  // arrow to the nearest food / water when getting low
+  // Also point out nearby supplies when they match the recommended task.
   const grazer = P.s.type === 'land' && P.s.diet === 'plant';
-  const hungry = P.hunger < 45 && (foodSpots.length > 0 || grazer);
-  const thirsty = P.thirst < 45 && !!waterSpot;
+  const questGuide = !adventureActive() && !tut.steps.length ? lastRecommendedQuest?.k : null;
+  const hungry = (P.hunger < 45 || questGuide === 'eat') && (foodSpots.length > 0 || grazer);
+  const thirsty = (P.thirst < 45 || questGuide === 'drink') && !!waterSpot;
   const target = thirsty && (!hungry || P.thirst < P.hunger) ? waterSpot : hungry ? (foodSpots[0] || 'grass') : null;
   const hint = $('foodHint');
   hint.classList.toggle('hidden', !target || mode !== 'play' || (target !== 'grass' && target.d < 3));
@@ -1920,33 +1930,43 @@ function applyCustomNow() {
 }
 
 // ================= quests =================
-function questCtx() {
+let activeQuests = [];
+let lastRecommendedQuest;
+
+function questHints() {
+  const home = homeOf();
   return {
-    species: P.s, SPECIES, worldNpcs: Object.keys(B.npcs),
-    zonesLeft: ZONES.filter((z) => !save.zones.includes(`${B.id}:${z.id}`)).length,
-    homeFound: !!animalSave(P.sp).homes[B.id], treasuresLeft: treasures.left(),
+    type: P.s.type, thirst: P.thirst, hunger: P.hunger,
+    homeDistance: Math.hypot(P.x - home.x, P.z - home.z),
   };
 }
-function questList() {
-  save.quests ||= {};
-  const list = (save.quests[B.id] ||= []);
-  // drop quests this animal can't do (e.g. "drink" for a fish) and keep three
-  for (let i = list.length - 1; i >= 0; i--) {
-    const q = list[i];
-    if ((q.k === 'drink' && P.s.type === 'water') || (q.k === 'fly' && P.s.type !== 'sky') || (q.k === 'swim' && P.s.type !== 'water') || (q.k === 'sprint' && P.s.type !== 'land')) list.splice(i, 1);
-  }
-  while (list.length < 3) list.push(newQuest(questCtx(), list.map((q) => q.k)));
-  return list;
+
+function questCtx() {
+  const a = animalSave(P.sp);
+  return {
+    ...questHints(), SPECIES, worldNpcs: Object.keys(B.npcs), level: a.level,
+    zonesLeft: ZONES.filter((z) => !save.zones.includes(`${B.id}:${z.id}`)).length,
+    homeFound: !!a.homes[B.id], treasuresLeft: treasures.left(),
+  };
 }
 function renderQuests() {
   if (!P.sp) return;
   const box = $('questList');
-  box.innerHTML = '';
-  for (const q of questList()) {
+  box.replaceChildren();
+  const recommended = recommendedQuest(activeQuests, questHints());
+  lastRecommendedQuest = recommended;
+  const ordered = [recommended, ...activeQuests.filter((q) => q !== recommended)];
+  for (const [i, q] of ordered.entries()) {
+    if (i < 2) {
+      const label = document.createElement('small');
+      label.textContent = t(i === 0 ? 'questRecommended' : 'questOptional');
+      box.appendChild(label);
+    }
     const d = document.createElement('div');
+    d.classList.toggle('recommended', i === 0);
     const pct = Math.min(100, (q.p / q.n) * 100);
     d.innerHTML = `<span class="qt"></span><span class="qp">${Math.floor(Math.min(q.p, q.n))}/${q.n}</span><i style="width:${pct}%"></i>`;
-    d.querySelector('.qt').textContent = questText(q, t, nameOf, SPECIES);
+    d.querySelector('.qt').textContent = questText(q, t, nameOf, SPECIES, P.s.type);
     box.appendChild(d);
   }
   $('questStars').textContent = `✨ ${8 - treasures.left()}/8`;
@@ -1954,26 +1974,22 @@ function renderQuests() {
 let questRenderT = 0;
 function questEvent(k, amount = 1, extra) {
   if (!P.sp || mode === 'title') return;
-  const list = questList();
-  let changed = false;
-  for (let i = 0; i < list.length; i++) {
-    const q = list[i];
-    if (q.k !== k || (q.sp && q.sp !== extra)) continue;
-    q.p += amount;
-    changed = true;
-    if (q.p >= q.n) {
-      save.coins += q.coins;
-      toast(t('questDone', { c: q.coins }), 'level');
-      addXp(q.xp);
-      list[i] = newQuest(questCtx(), list.map((x) => x.k));
-    }
+  const i = activeQuests.findIndex((q) => questMatches(q, k, extra, P.s.type, SPECIES));
+  if (i < 0) return;
+  const q = activeQuests[i];
+  q.p += amount;
+  if (q.p >= q.n) {
+    activeQuests.splice(i, 1);
+    save.coins += q.coins;
+    toast(t('questDone', { c: q.coins }), 'level');
+    addXp(q.xp);
+    fillQuestBoard(activeQuests, questCtx(), k);
+    renderQuests();
+  } else if (time - questRenderT > 0.3 || !['move', 'swim', 'sprint', 'fly'].includes(k)) {
+    questRenderT = time;
+    renderQuests();
   }
-  if (changed) {
-    persist();
-    // distances change every frame: redraw at most a few times a second
-    if (k === 'move' || k === 'swim' || k === 'sprint' || k === 'fly') { if (time - questRenderT > 0.3) { questRenderT = time; renderQuests(); } }
-    else renderQuests();
-  }
+  persist();
 }
 
 // ================= tutorial =================
@@ -2548,7 +2564,10 @@ function renderSwitcher() {
 $('switchBtn').addEventListener('click', openSwitcher);
 $('customBtn').addEventListener('click', openCustomize);
 $('cuDone').addEventListener('click', () => { mode = 'play'; showScreen(null); });
-$('questHead').addEventListener('click', () => $('quests').classList.toggle('closed'));
+$('questHead').addEventListener('click', (event) => {
+  const closed = $('quests').classList.toggle('closed');
+  event.currentTarget.setAttribute('aria-expanded', String(!closed));
+});
 $('switchBack').addEventListener('click', () => { mode = 'play'; showScreen(null); });
 
 // ================= main loop =================
@@ -2591,7 +2610,7 @@ function loop() {
     tut.moved += moved;
     if (mode === 'play' && moved > 0 && moved < 5) {
       questEvent('move', moved);
-      if (P.s.type === 'land' && input.sprint) questEvent('sprint', moved);
+      if (P.sprinting) questEvent('sprint', moved);
       if (P.s.type === 'water' && P.inWater) questEvent('swim', moved);
     }
     if (mode === 'play' && P.flying) questEvent('fly', dt);
