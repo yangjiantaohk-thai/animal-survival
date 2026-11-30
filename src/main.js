@@ -4,12 +4,16 @@ import { BIOMES, BIOME_ORDER } from './biomes.js';
 import { SPECIES, SHOP_ORDER, buildModel, animate, flash } from './models.js';
 import { t, toggleLang, applyI18n, nameOf } from './i18n.js';
 import { setupFeedback, renderFeedback } from './feedback.js';
-import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode } from './net.js';
+import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode, isRoomCode, cleanNickname } from './net.js';
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { createAmbient } from './ambient.js';
 import { createGrass } from './grass.js';
 import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './custom.js';
-import { newQuest, questText, createTreasures } from './quests.js';
+import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommendedQuest, createTreasures } from './quests.js';
+import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS } from './farm-ride.js';
+import { createFlightCourse, FLIGHT_RINGS, FLIGHT_RING_RADIUS, FLIGHT_START } from './flight-course.js';
+import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS, TREASURE_BEACON } from './fish-treasure.js';
+import { MAX_LIVES, applyDeathPenalty, hungerAndThirstRate, isRelaxedExploration } from './survival-rules.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople, play as playHuman } from './people.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
@@ -41,7 +45,6 @@ if (!save.v) {
     if (a.tutorialDone) save.tutorialDone = true;
   }
 }
-const MAX_LIVES = 10;
 if (save.owned && !save.owned.includes('human')) save.owned.unshift('human');
 const animalSave = (sp) => {
   const a = (save.animals[sp] ||= { level: 1, xp: 0, lives: MAX_LIVES, homes: {}, worlds: ['grassland'] });
@@ -51,6 +54,7 @@ const animalSave = (sp) => {
   return a;
 };
 const persist = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+const relaxedExploration = () => isRelaxedExploration(save.playMode, !!room);
 // a new day: every animal gets all 10 lives back
 const today = new Date().toLocaleDateString('en-CA');
 let newDayLives = false;
@@ -594,7 +598,7 @@ function rewardKill(sp, at) {
   addXp(s.xp || 0);
   tutEvent('attack');
   questEvent('hunt', 1, sp);
-  questEvent('huntAny');
+  questEvent('huntAny', 1, sp);
   persist();
 }
 
@@ -636,6 +640,12 @@ function startGame(sp) {
   if (room && P.s.type !== 'water') { P.x += rand(-5, 5); P.z += rand(-3, 3); P.y = heightAt(P.x, P.z); } // friends don't spawn inside each other
   P.maxHp = Math.round(P.s.hp * levelMult());
   P.hp = P.maxHp; P.hunger = 85; P.thirst = 85; P.stamina = 100;
+  adventure = world.farm ? adventures[sp] ?? null : null;
+  adventure?.course.reset();
+  adventurePaused = false;
+  const firstTarget = adventureActive() ? adventure.course.target : null;
+  if (firstTarget) P.yaw = Math.atan2(firstTarget.x - P.x, firstTarget.z - P.z);
+  if (firstTarget && adventure.swim) camPitch = 0.10;
   camYaw = P.yaw;
   for (const n of npcs) {
     if (!n.dead && Math.hypot(n.x - P.x, n.z - P.z) < 25) {
@@ -645,6 +655,7 @@ function startGame(sp) {
   }
   save.lastBiome = B.id;
   save.lastAnimal = sp;
+  activeQuests = prepareQuestBoard(save, B.id, questCtx());
   if (room?.host && net.status === 'on') setRoom({ world: B.id, pvp: !!net.room?.pvp });
   persist();
   mode = 'play';
@@ -656,8 +667,9 @@ function startGame(sp) {
   $('btnRider').textContent = '🧑';
   if (save.riders?.[sp]) setRider(true);
   if (newDayLives) { newDayLives = false; setTimeout(() => toast(t('newDay'), 'level'), 800); }
-  if (!save.tutorialDone) startTutorial();
-  else hideTutorial();
+  hideTutorial();
+  syncAdventureTutorial();
+  renderAdventure();
   renderPowers();
   renderQuests();
   updateHud(true);
@@ -685,7 +697,8 @@ function unlockWorlds(a, announce) {
 }
 
 function addXp(x) {
-  const a = animalSave(P.sp);
+  const species = P.sp;
+  const a = animalSave(species);
   a.xp += x;
   while (a.xp >= xpNeed(a.level) && a.level < 30) {
     a.xp -= xpNeed(a.level);
@@ -696,7 +709,11 @@ function addXp(x) {
     P.maxHp = Math.round(P.s.hp * levelMult());
     P.hp = P.maxHp;
     toast(`${t('levelUp', { n: a.level })}  +${bonus} 🪙`, 'level');
-    setTimeout(() => { questEvent('level'); renderPowers(); }, 0);
+    setTimeout(() => {
+      if (P.sp !== species) return;
+      questEvent('level');
+      renderPowers();
+    }, 0);
     const after = stageOf(a.level);
     if (after !== before) setTimeout(() => toast(after === 'young' ? t('grewYoung') : t('grewAdult')), 900);
     unlockWorlds(a, true);
@@ -706,19 +723,24 @@ function addXp(x) {
 
 function die() {
   if (!P.alive) return;
+  const species = P.sp;
+  const relaxed = relaxedExploration();
+  const a = animalSave(species);
+  const hasHome = !!a.homes[B.id];
   P.alive = false;
+  adventure?.course.reset();
+  renderAdventure();
   P.flying = false; P.dive = null;
   if (P.rideSp) dismount();
   sfx('die');
   if (P.lastHitBy && time - P.lastHitAt < 3) sendEvent({ t: 'ko', to: P.lastHitBy });
-  const a = animalSave(P.sp);
-  a.lives--;
-  let over = false;
-  if (a.lives <= 0) { over = true; a.level = 1; a.xp = 0; a.lives = MAX_LIVES; }
+  const over = applyDeathPenalty(a, relaxed);
   persist();
   setTimeout(() => {
-    $('deadTitle').textContent = over ? t('gameOver') : t('youDied');
-    $('deadText').textContent = over ? t('gameOverText') : t('livesLeft', { n: a.lives });
+    if (P.sp !== species || P.alive) return;
+    $('deadTitle').textContent = t(relaxed ? 'relaxedDown' : over ? 'gameOver' : 'youDied');
+    if (relaxed) $('deadText').textContent = t(hasHome ? 'relaxedHome' : 'relaxedSpawn');
+    else $('deadText').textContent = over ? t('gameOverText') : t('livesLeft', { n: a.lives });
     mode = 'dead';
     showScreen('dead');
   }, 1200);
@@ -735,6 +757,7 @@ function respawn() {
   for (const n of npcs) n.provoked = 0;
   mode = 'play';
   showScreen(null);
+  renderAdventure();
   updateHud(true);
 }
 
@@ -828,6 +851,7 @@ function attack() {
 function updatePlayer(dt) {
   const s = P.s, m = P.m;
   const a = animalSave(P.sp);
+  P.sprinting = false;
   P.scale += (scaleOf(a.level) - P.scale) * Math.min(1, dt * 1.5);
 
   if (!P.alive) {
@@ -861,6 +885,7 @@ function updatePlayer(dt) {
   let usingStamina = false;
 
   if (s.type === 'land' && input.sprint && mag > 0.2 && P.stamina > 0 && !P.inWater) {
+    P.sprinting = true;
     speed = s.sprint * (0.8 + 0.2 * grow);
     P.stamina -= 22 * dt;
     usingStamina = true;
@@ -868,7 +893,7 @@ function updatePlayer(dt) {
   }
   if (s.type === 'sky' && P.flying) {
     speed = s.flySpeed;
-    P.stamina -= 3.2 * dt;
+    P.stamina -= (guidedFirstAdventure() ? 1.2 : 3.2) * dt;
     usingStamina = true;
     if (P.stamina <= 0) { P.stamina = 0; P.flying = false; toast(t('tooTired')); setupButtons(); }
   }
@@ -955,14 +980,16 @@ function updatePlayer(dt) {
   if (P.inWater !== wasInWater && s.type !== 'water') sfx('splash', 0.6);
 
   // survival
-  P.hunger -= dt * 0.5;
+  const relaxed = relaxedExploration();
+  const survivalDt = dt * hungerAndThirstRate(relaxed, guidedFirstAdventure());
+  P.hunger -= survivalDt * 0.5;
   if (s.type === 'water') {
     if (P.inWater) P.thirst = Math.min(100, P.thirst + 25 * dt);
     else {
-      P.thirst -= (100 / (s.landTime || 9)) * dt;
+      P.thirst -= (100 / (s.landTime || 9)) * dt * (relaxed ? 0.5 : 1);
       if (P.warnT <= 0 && P.thirst < 60) { toast(t('outOfWater')); P.warnT = 6; }
     }
-  } else P.thirst -= dt * 0.6;
+  } else P.thirst -= survivalDt * 0.6;
   P.hunger = Math.max(0, P.hunger);
   P.thirst = Math.max(0, P.thirst);
   if (P.hunger <= 0 || P.thirst <= 0) {
@@ -1126,6 +1153,13 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     const fx2 = (f.x - ox) * k, fz2 = (f.z - oz) * k;
     if (fx2 > 0 && fz2 > 0 && fx2 < size && fz2 < size) ctx.fillText(FOOD_ICON[f.kind][0], fx2, fz2);
   }
+  if (adventureActive()) {
+    const { course, flight, swim } = adventure;
+    const target = course.target;
+    ctx.fillStyle = '#ffe082';
+    const icon = swim ? '🦪' : flight ? '⭕' : course.stage === 'star' ? '⭐' : '🏁';
+    ctx.fillText(icon, clamp((target.x - ox) * k, 10, size - 10), clamp((target.z - oz) * k, 10, size - 10));
+  }
   for (const p of peers.values()) {
     if (p.away || !p.m) continue;
     const px = (p.x - ox) * k, pz = (p.z - oz) * k;
@@ -1175,6 +1209,7 @@ function updateHud(force) {
   hudT -= 1 / 60;
   if (hudT > 0 && !force) return;
   hudT = 0.1;
+  if (!adventureActive() && recommendedQuest(activeQuests, questHints()) !== lastRecommendedQuest) renderQuests();
   const a = animalSave(P.sp);
   $('lvText').textContent = `${P.s.emoji} ${t('lv')} ${a.level} · ${t(stageOf(a.level))}`;
   setBar('xpBar', (a.xp / xpNeed(a.level)) * 100);
@@ -1182,7 +1217,10 @@ function updateHud(force) {
   setBar('foodBar', P.hunger);
   setBar('waterBar', P.thirst);
   setBar('stamBar', P.stamina);
-  $('lives').textContent = '❤️'.repeat(a.lives) + '🖤'.repeat(Math.max(0, MAX_LIVES - a.lives));
+  const lives = $('lives');
+  const relaxed = relaxedExploration();
+  lives.classList.toggle('relaxed', relaxed);
+  lives.textContent = relaxed ? t('relaxedHud') : '❤️'.repeat(a.lives) + '🖤'.repeat(Math.max(0, MAX_LIVES - a.lives));
   $('coinNum').textContent = save.coins;
   if (P.sp === 'human') {
     const can = !!P.rideSp || !!nearMount();
@@ -1202,7 +1240,7 @@ function updateHud(force) {
   $('btnAttack').textContent = P.s.type === 'sky' && P.flying ? t('dive') : P.s.type === 'land' && input.sprint ? t('charge') : P.dashT > 0 ? t('tailSlap') : t(P.s.attack);
 
   const H = homeOf();
-  const showCompass = !a.homes[B.id] && (save.tutorialDone || tut.steps[tut.i] === 'home');
+  const showCompass = !adventureActive() && !a.homes[B.id] && (save.tutorialDone || tut.steps[tut.i] === 'home');
   $('compass').classList.toggle('hidden', !showCompass);
   homeBeacon.visible = showCompass;
   if (showCompass) {
@@ -1234,6 +1272,10 @@ try { room = JSON.parse(sessionStorage.getItem('as_room')); } catch { room = nul
 const saveRoom = () => (room ? sessionStorage.setItem('as_room', JSON.stringify(room)) : sessionStorage.removeItem('as_room'));
 const peers = net.peers;
 const EMOTES = ['e0', 'e1', 'e2', 'e3', 'e4', 'e5'];
+// Public relays cannot provide child-safe moderation. Keep communication to the
+// six preset quick-chat phrases until a private, authenticated service exists.
+const SAFE_MULTIPLAYER = true;
+const MAX_ROOM_PLAYERS = 8;
 
 function textSprite(text, bg = 'rgba(15,25,18,.6)', color = '#fff', w = 2.4) {
   const c = document.createElement('canvas');
@@ -1267,6 +1309,14 @@ function removePeer(p, announce) {
 }
 
 function onPeerState(m) {
+  if (!m || typeof m.id !== 'string' || typeof m.sp !== 'string' || typeof m.w !== 'string') return;
+  if (m.id.length > 32 || !SPECIES[m.sp] || !BIOMES[m.w]) return;
+  if (!peers.has(m.id) && peers.size >= MAX_ROOM_PLAYERS - 1) return;
+  m.n = cleanNickname(m.n) || t('friend');
+  for (const k of ['x', 'y', 'z', 'r']) {
+    m[k] = Number(m[k]);
+    if (!Number.isFinite(m[k]) || Math.abs(m[k]) > 5000) return;
+  }
   if (m.w !== B.id) { // friend is in another world
     const old = peers.get(m.id);
     if (old?.m) { scene.remove(old.m.root); scene.remove(old.tag); old.m = null; }
@@ -1315,8 +1365,8 @@ function onPeerEvent(m) {
   const p = peers.get(m.id);
   const name = p?.name || '?';
   if (m.t === 'leave') { if (p) removePeer(p, true); onVoiceEvent({ t: 'voice', on: false, id: m.id }); return; }
-  if (m.t === 'voice' || m.t === 'rtc') { onVoiceEvent(m); return; }
-  if (m.t === 'chat' && typeof m.text === 'string') {
+  if (!SAFE_MULTIPLAYER && (m.t === 'voice' || m.t === 'rtc')) { onVoiceEvent(m); return; }
+  if (!SAFE_MULTIPLAYER && m.t === 'chat' && typeof m.text === 'string') {
     const text = cleanChat(m.text);
     if (!text) return;
     addChatLine(name, text, false);
@@ -1462,7 +1512,7 @@ function openFriends() {
   renderFriends();
 }
 function needNick() {
-  const n = $('nickInput').value.trim().slice(0, 12);
+  const n = cleanNickname($('nickInput').value);
   if (!n) { toast(t('needNick')); $('nickInput').focus(); return null; }
   save.nick = n;
   persist();
@@ -1478,7 +1528,7 @@ function createRoom() {
 function joinByCode() {
   if (!needNick()) return;
   const code = cleanCode($('codeInput').value);
-  if (!/^[A-Z]+-\d{4}$/.test(code)) { toast(t('codeBad')); return; }
+  if (!isRoomCode(code)) { toast(t('codeBad')); return; }
   room = { code, host: false };
   saveRoom();
   joinRoom(code, () => renderFriends());
@@ -1511,7 +1561,7 @@ function updateNetBadge() {
   if (!b) return;
   b.classList.toggle('hidden', !room);
   $('emoteBtn').classList.toggle('hidden', !room);
-  $('chatBtn').classList.toggle('hidden', !room);
+  $('chatBtn').classList.toggle('hidden', !room || SAFE_MULTIPLAYER);
   updateVoiceUi();
   if (!room) return;
   const here = [...peers.values()].filter((p) => !p.away).length;
@@ -1624,10 +1674,11 @@ function updateFood(dt) {
     m.material.opacity = dist < 2.5 ? 0.45 : 1;
   });
 
-  // arrow to the nearest food / water when getting low
+  // Also point out nearby supplies when they match the recommended task.
   const grazer = P.s.type === 'land' && P.s.diet === 'plant';
-  const hungry = P.hunger < 45 && (foodSpots.length > 0 || grazer);
-  const thirsty = P.thirst < 45 && !!waterSpot;
+  const questGuide = !adventureActive() && !tut.steps.length ? lastRecommendedQuest?.k : null;
+  const hungry = (P.hunger < 45 || questGuide === 'eat') && (foodSpots.length > 0 || grazer);
+  const thirsty = (P.thirst < 45 || questGuide === 'drink') && !!waterSpot;
   const target = thirsty && (!hungry || P.thirst < P.hunger) ? waterSpot : hungry ? (foodSpots[0] || 'grass') : null;
   const hint = $('foodHint');
   hint.classList.toggle('hidden', !target || mode !== 'play' || (target !== 'grass' && target.d < 3));
@@ -1694,8 +1745,9 @@ function sendChat() {
 
 // ---------- voice chat
 function updateVoiceUi() {
-  $('voiceBtn').classList.toggle('hidden', !room);
-  $('talkBtn').classList.toggle('hidden', !room || !voice.on);
+  if (SAFE_MULTIPLAYER && voice.on) stopVoice();
+  $('voiceBtn').classList.toggle('hidden', !room || SAFE_MULTIPLAYER);
+  $('talkBtn').classList.toggle('hidden', !room || !voice.on || SAFE_MULTIPLAYER);
   $('voiceBtn').textContent = voice.on ? `🔊 ${connectedCount()}` : '🎙️';
   $('voiceBtn').classList.toggle('on', voice.on);
   $('talkBtn').classList.toggle('pressed', voice.talking);
@@ -1872,9 +1924,12 @@ function renderCustomize() {
   const ab = $('cuAcc');
   ab.innerHTML = '';
   for (const a of ACCESSORIES) {
+    const unlock = Object.values(adventures).find((entry) => entry.reward === a);
+    if (unlock && (unlock.species !== cuSp || !unlock.progress.complete)) continue;
     const b = document.createElement('button');
     b.className = `acc ${cu.acc === a ? 'on' : ''}`;
     b.textContent = ACC_ICON[a];
+    if (unlock) b.setAttribute('aria-label', t(unlock.rewardLabel));
     b.addEventListener('click', () => { cu.acc = a; applyCustomNow(); });
     ab.appendChild(b);
   }
@@ -1896,33 +1951,43 @@ function applyCustomNow() {
 }
 
 // ================= quests =================
-function questCtx() {
+let activeQuests = [];
+let lastRecommendedQuest;
+
+function questHints() {
+  const home = homeOf();
   return {
-    species: P.s, SPECIES, worldNpcs: Object.keys(B.npcs),
-    zonesLeft: ZONES.filter((z) => !save.zones.includes(`${B.id}:${z.id}`)).length,
-    homeFound: !!animalSave(P.sp).homes[B.id], treasuresLeft: treasures.left(),
+    type: P.s.type, thirst: P.thirst, hunger: P.hunger,
+    homeDistance: Math.hypot(P.x - home.x, P.z - home.z),
   };
 }
-function questList() {
-  save.quests ||= {};
-  const list = (save.quests[B.id] ||= []);
-  // drop quests this animal can't do (e.g. "drink" for a fish) and keep three
-  for (let i = list.length - 1; i >= 0; i--) {
-    const q = list[i];
-    if ((q.k === 'drink' && P.s.type === 'water') || (q.k === 'fly' && P.s.type !== 'sky') || (q.k === 'swim' && P.s.type !== 'water') || (q.k === 'sprint' && P.s.type !== 'land')) list.splice(i, 1);
-  }
-  while (list.length < 3) list.push(newQuest(questCtx(), list.map((q) => q.k)));
-  return list;
+
+function questCtx() {
+  const a = animalSave(P.sp);
+  return {
+    ...questHints(), SPECIES, worldNpcs: Object.keys(B.npcs), level: a.level,
+    zonesLeft: ZONES.filter((z) => !save.zones.includes(`${B.id}:${z.id}`)).length,
+    homeFound: !!a.homes[B.id], treasuresLeft: treasures.left(),
+  };
 }
 function renderQuests() {
   if (!P.sp) return;
   const box = $('questList');
-  box.innerHTML = '';
-  for (const q of questList()) {
+  box.replaceChildren();
+  const recommended = recommendedQuest(activeQuests, questHints());
+  lastRecommendedQuest = recommended;
+  const ordered = [recommended, ...activeQuests.filter((q) => q !== recommended)];
+  for (const [i, q] of ordered.entries()) {
+    if (i < 2) {
+      const label = document.createElement('small');
+      label.textContent = t(i === 0 ? 'questRecommended' : 'questOptional');
+      box.appendChild(label);
+    }
     const d = document.createElement('div');
+    d.classList.toggle('recommended', i === 0);
     const pct = Math.min(100, (q.p / q.n) * 100);
     d.innerHTML = `<span class="qt"></span><span class="qp">${Math.floor(Math.min(q.p, q.n))}/${q.n}</span><i style="width:${pct}%"></i>`;
-    d.querySelector('.qt').textContent = questText(q, t, nameOf, SPECIES);
+    d.querySelector('.qt').textContent = questText(q, t, nameOf, SPECIES, P.s.type);
     box.appendChild(d);
   }
   $('questStars').textContent = `✨ ${8 - treasures.left()}/8`;
@@ -1930,26 +1995,22 @@ function renderQuests() {
 let questRenderT = 0;
 function questEvent(k, amount = 1, extra) {
   if (!P.sp || mode === 'title') return;
-  const list = questList();
-  let changed = false;
-  for (let i = 0; i < list.length; i++) {
-    const q = list[i];
-    if (q.k !== k || (q.sp && q.sp !== extra)) continue;
-    q.p += amount;
-    changed = true;
-    if (q.p >= q.n) {
-      save.coins += q.coins;
-      toast(t('questDone', { c: q.coins }), 'level');
-      addXp(q.xp);
-      list[i] = newQuest(questCtx(), list.map((x) => x.k));
-    }
+  const i = activeQuests.findIndex((q) => questMatches(q, k, extra, P.s.type, SPECIES));
+  if (i < 0) return;
+  const q = activeQuests[i];
+  q.p += amount;
+  if (q.p >= q.n) {
+    activeQuests.splice(i, 1);
+    save.coins += q.coins;
+    toast(t('questDone', { c: q.coins }), 'level');
+    addXp(q.xp);
+    fillQuestBoard(activeQuests, questCtx(), k);
+    renderQuests();
+  } else if (time - questRenderT > 0.3 || !['move', 'swim', 'sprint', 'fly'].includes(k)) {
+    questRenderT = time;
+    renderQuests();
   }
-  if (changed) {
-    persist();
-    // distances change every frame: redraw at most a few times a second
-    if (k === 'move' || k === 'swim' || k === 'sprint' || k === 'fly') { if (time - questRenderT > 0.3) { questRenderT = time; renderQuests(); } }
-    else renderQuests();
-  }
+  persist();
 }
 
 // ================= tutorial =================
@@ -2010,6 +2071,177 @@ function updateTutorial(dt) {
   if (step === 'home' && animalSave(P.sp).homes[B.id]) tutEvent('home');
 }
 
+// ================= starter adventures =================
+const farmRideProgress = (save.farmRide ||= {});
+const flightProgress = (save.parrotFlight ||= {});
+const treasureProgress = (save.goldfishTreasure ||= {});
+const adventures = {
+  horse: {
+    species: 'horse', copy: 'farmRide', progress: farmRideProgress, course: createFarmRide(farmRideProgress),
+    gates: FARM_CHECKPOINTS.length, reward: 'farmCap', rewardLabel: 'farmRideCap',
+  },
+  parrot: {
+    species: 'parrot', copy: 'flight', progress: flightProgress, course: createFlightCourse(flightProgress),
+    gates: FLIGHT_RINGS.length, reward: 'flightGoggles', rewardLabel: 'flightGoggles', flight: true,
+  },
+  goldfish: {
+    species: 'goldfish', copy: 'swim', progress: treasureProgress, course: createTreasureSwim(treasureProgress),
+    gates: LAKE_PEARLS.length, reward: 'pearlCrown', rewardLabel: 'swimCrown', swim: true,
+  },
+};
+let adventure = null;
+let adventurePaused = false;
+const farmRideMarker = new THREE.Group();
+const farmRideRing = new THREE.Mesh(
+  new THREE.TorusGeometry(FARM_GATE_RADIUS, 0.12, 8, 40),
+  new THREE.MeshBasicMaterial({ color: 0xffd34d, depthWrite: false }),
+);
+farmRideRing.rotation.x = -Math.PI / 2;
+farmRideMarker.add(farmRideRing);
+const farmRideStar = textSprite('⭐', '#84531e', '#fff', 4);
+const farmRideFlag = textSprite('🏁', '#32674a', '#fff', 4);
+farmRideMarker.add(farmRideStar, farmRideFlag);
+farmRideMarker.visible = false;
+const flightMarker = new THREE.Group();
+const flightRing = new THREE.Mesh(
+  new THREE.TorusGeometry(FLIGHT_RING_RADIUS, 0.24, 10, 48),
+  new THREE.MeshBasicMaterial({ color: 0xffd34d }),
+);
+const flightBeacon = new THREE.Mesh(
+  new THREE.OctahedronGeometry(1.2),
+  new THREE.MeshBasicMaterial({ color: 0xffd34d }),
+);
+flightMarker.add(flightRing, flightBeacon);
+flightMarker.visible = false;
+const swimMarker = new THREE.Group();
+const swimPearl = new THREE.Mesh(
+  new THREE.SphereGeometry(0.55, 20, 12),
+  new THREE.MeshBasicMaterial({ color: 0xffefd9 }),
+);
+const swimHalo = new THREE.Mesh(
+  new THREE.TorusGeometry(1.15, 0.09, 8, 32),
+  new THREE.MeshBasicMaterial({ color: 0x73ffde }),
+);
+swimHalo.rotation.x = Math.PI / 2;
+swimMarker.add(swimPearl, swimHalo);
+swimMarker.visible = false;
+if (world.farm) scene.add(farmRideMarker, flightMarker, swimMarker);
+
+function adventureActive() {
+  return !!adventure?.course.target && P.alive && !adventurePaused;
+}
+
+function guidedFirstAdventure() {
+  return adventureActive() && !adventure.progress.complete && !room;
+}
+
+function syncAdventureTutorial() {
+  const tutorial = $('tutorial');
+  const guideActive = adventureActive();
+  if (!guideActive && !save.tutorialDone && !tut.steps.length) startTutorial();
+  tutorial.classList.toggle('hidden', guideActive || save.tutorialDone);
+}
+
+function renderAdventure() {
+  const available = !!adventure && P.alive;
+  const active = adventureActive();
+  $('farmRide').classList.toggle('hidden', !available);
+  $('quests').classList.toggle('farm-active', active);
+  farmRideMarker.visible = active && !adventure.flight && !adventure.swim;
+  flightMarker.visible = active && adventure.flight;
+  swimMarker.visible = active && adventure.swim;
+  if (!available) return;
+  const { course, copy, gates, progress } = adventure;
+  const stage = course.stage;
+  const label = adventurePaused ? 'Paused' : {
+    star: 'Star', course: 'Gate', ready: 'Ready', done: 'Done',
+  }[stage];
+  $('adventureTitle').textContent = t(`${copy}Title`);
+  $('farmRideStep').textContent = t(`${copy}${label}`, { i: course.gate, n: gates });
+  $('farmRideAction').textContent = t(active ? 'farmRideFree' : `${copy}${stage === 'done' ? 'Replay' : 'Resume'}`);
+  $('farmRideArrow').classList.toggle('hidden', !active);
+  $('farmRideDetails').textContent = !active && progress.bestMs
+    ? t('farmRideBest', { s: (progress.bestMs / 1000).toFixed(1) }) : '';
+}
+
+function updateAdventure(dt, previous) {
+  if (!adventureActive()) return;
+  const { course, copy, flight, swim, reward } = adventure;
+  const event = course.update(P, dt, previous);
+  if (event === 'star') {
+    save.coins += 10;
+    persist();
+    toast(t(`${copy}StarFound`), 'discover');
+  } else if (event === 'reward') {
+    const custom = (save.custom[P.sp] ||= { color: null, acc: 'none' });
+    if (!custom.acc || custom.acc === 'none') {
+      custom.acc = reward;
+      applyCustom(P.m, custom, accSize(P.s));
+    }
+    persist();
+    toast(t(`${copy}Reward`), 'level');
+    syncAdventureTutorial();
+  } else if (event === 'record' || event === 'finish') {
+    if (event === 'record') persist();
+    toast(t(event === 'record' ? 'farmRideRecord' : 'farmRideFinish', { s: course.elapsed.toFixed(1) }), 'discover');
+    syncAdventureTutorial();
+  } else if (event) sfx(swim && event === 'gate' ? 'discover' : 'click');
+  if (event) renderAdventure();
+
+  const target = course.target;
+  if (!target) return;
+  const { x, z } = target;
+  const rel = Math.atan2(x - P.x, z - P.z) - camYaw;
+  $('farmRideArrow').style.transform = `rotate(${-rel}rad)`;
+  const distance = Math.round(Math.hypot(x - P.x, z - P.z));
+  const parts = [`${distance} m`];
+  if (flight) {
+    const dy = target.y - P.y;
+    if (!P.flying) parts.push(t('flightTakeoff'));
+    else if (Math.abs(dy) > 1.5) parts.push(t(dy > 0 ? 'flightClimb' : 'flightDescend', { m: Math.round(Math.abs(dy)) }));
+    else parts.push(t('flightLevel'));
+  }
+  if (swim) {
+    const dy = target.y - P.y;
+    if (!P.inWater) parts.push(t('swimReturn'));
+    else if (Math.abs(dy) > DEPTH_TOLERANCE) parts.push(t(dy > 0 ? 'swimRise' : 'swimDive', { m: Math.abs(dy).toFixed(1) }));
+    else parts.push(t('swimLevel'));
+  }
+  if (course.timed && course.stage === 'course') parts.push(t('adventureClock', { s: course.elapsed.toFixed(1) }));
+  const details = parts.join(' · ');
+  const detailsEl = $('farmRideDetails');
+  if (detailsEl.textContent !== details) detailsEl.textContent = details;
+  if (swim) {
+    swimMarker.position.set(x, target.y, z);
+    swimPearl.scale.setScalar(1 + Math.sin(time * 3) * 0.1);
+    swimPearl.material.color.setHex(target === TREASURE_BEACON ? 0x73ffde : 0xffefd9);
+  } else if (flight) {
+    flightMarker.position.set(x, target.y, z);
+    flightRing.visible = target !== FLIGHT_START;
+    flightBeacon.visible = !flightRing.visible;
+    flightRing.rotation.y = target.yaw ?? 0;
+    flightBeacon.rotation.y = time * 2;
+  } else {
+    farmRideMarker.position.set(x, heightAt(x, z) + 0.22, z);
+    farmRideStar.visible = course.stage === 'star';
+    farmRideFlag.visible = !farmRideStar.visible;
+    farmRideStar.position.y = farmRideFlag.position.y = 5 + Math.sin(time * 3) * 0.3;
+  }
+}
+
+$('farmRideAction').addEventListener('click', () => {
+  if (mode !== 'play' || !adventure || !P.alive) return;
+  if (adventureActive()) {
+    adventure.course.reset();
+    adventurePaused = true;
+  } else {
+    adventurePaused = false;
+    if (adventure.course.stage === 'done') adventure.course.replay();
+  }
+  syncAdventureTutorial();
+  renderAdventure();
+});
+
 // ================= screens: start, shop, worlds =================
 const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen', 'friends', 'switcher', 'customize'];
 function showScreen(id) {
@@ -2028,6 +2260,11 @@ function animalCard(sp, extra) {
 }
 
 function renderStart() {
+  const relaxed = save.playMode === 'relaxed';
+  for (const option of $('playMode').querySelectorAll('input')) {
+    option.checked = (option.value === 'relaxed') === relaxed;
+  }
+  $('playModeDetail').textContent = t(relaxed ? 'playModeRelaxedDetail' : 'playModeSurvivalDetail');
   const box = $('cards');
   box.innerHTML = '';
   for (const sp of SHOP_ORDER.filter((k) => save.owned.includes(k))) {
@@ -2111,6 +2348,8 @@ function goTitle() {
   mode = 'title';
   if (P.m) { scene.remove(P.m.root); P.m = null; }
   P.sp = null; P.s = null;
+  adventure = null;
+  renderAdventure();
   hideTutorial();
   $('hud').classList.add('hidden');
   renderStart();
@@ -2120,6 +2359,7 @@ function goTitle() {
 function refreshLang() {
   applyI18n();
   renderQuests();
+  renderAdventure();
   renderFriends();
   renderStart();
   if (mode === 'shop') renderShop();
@@ -2242,6 +2482,11 @@ const toggleSound = () => {
 };
 
 $('menuBtn').addEventListener('click', () => { mode = 'menu'; showScreen('menu'); $('soundBtn2').textContent = `${isMuted() ? '🔇' : '🔊'} ${t('sound')}`; });
+$('playMode').addEventListener('change', (event) => {
+  save.playMode = event.target.value;
+  persist();
+  $('playModeDetail').textContent = t(save.playMode === 'relaxed' ? 'playModeRelaxedDetail' : 'playModeSurvivalDetail');
+});
 $('resumeBtn').addEventListener('click', () => { mode = 'play'; showScreen(null); });
 $('travelBtn').addEventListener('click', () => openWorlds(P.sp));
 $('changeBtn').addEventListener('click', goTitle);
@@ -2350,7 +2595,10 @@ function renderSwitcher() {
 $('switchBtn').addEventListener('click', openSwitcher);
 $('customBtn').addEventListener('click', openCustomize);
 $('cuDone').addEventListener('click', () => { mode = 'play'; showScreen(null); });
-$('questHead').addEventListener('click', () => $('quests').classList.toggle('closed'));
+$('questHead').addEventListener('click', (event) => {
+  const closed = $('quests').classList.toggle('closed');
+  event.currentTarget.setAttribute('aria-expanded', String(!closed));
+});
 $('switchBack').addEventListener('click', () => { mode = 'play'; showScreen(null); });
 
 // ================= main loop =================
@@ -2374,7 +2622,8 @@ $('loading').classList.add('hidden');
 const clock = new THREE.Clock();
 function loop() {
   requestAnimationFrame(loop);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const frameTime = clock.getDelta();
+  const dt = Math.min(frameTime, 0.05);
   time += dt;
   world.update(time, dt, camera.position);
   grass.update(time, P.sp ? P.x : camera.position.x, P.sp ? P.z : camera.position.z);
@@ -2386,12 +2635,13 @@ function loop() {
   if (P.sp && mode === 'play') updatePowers(dt);
   if (P.sp && (mode === 'play' || mode === 'dead')) {
     const lx = P.x, lz = P.z;
+    const previous = adventure?.flight && adventureActive() ? { x: P.x, y: P.y, z: P.z } : null;
     updatePlayer(dt);
     const moved = Math.hypot(P.x - lx, P.z - lz);
     tut.moved += moved;
     if (mode === 'play' && moved > 0 && moved < 5) {
       questEvent('move', moved);
-      if (P.s.type === 'land' && input.sprint) questEvent('sprint', moved);
+      if (P.sprinting) questEvent('sprint', moved);
       if (P.s.type === 'water' && P.inWater) questEvent('swim', moved);
     }
     if (mode === 'play' && P.flying) questEvent('fly', dt);
@@ -2408,9 +2658,10 @@ function loop() {
       renderQuests();
     }
     if (mode === 'play') {
+      updateAdventure(frameTime, previous);
       updateExploration(dt);
       updateMinimap(dt);
-      updateTutorial(dt);
+      if (!adventureActive()) updateTutorial(dt);
       updateHud();
       ambientCalls(dt);
     }

@@ -20,7 +20,16 @@
       <div class="row"><span>💧</span><div class="bar water"><i id="waterBar"></i></div></div>
       <div class="row"><span>⚡</span><div class="bar stam"><i id="stamBar"></i></div></div>
     </div>
-    <div id="quests"><div id="questHead"><b data-i18n="quests"></b> <span id="questStars"></span> <span class="tog">▾</span></div><div id="questList"></div></div>
+    <div id="quests">
+      <div id="farmRide" class="hidden">
+        <b id="adventureTitle"></b>
+        <p id="farmRideStep" aria-live="polite"></p>
+        <div id="farmRideInfo"><span id="farmRideArrow" aria-hidden="true">⬆</span> <span id="farmRideDetails"></span></div>
+        <button id="farmRideAction" type="button"></button>
+      </div>
+      <button id="questHead" type="button" aria-controls="questList" aria-expanded="true"><b data-i18n="quests"></b> <span id="questStars"></span> <span class="tog" aria-hidden="true">▾</span></button>
+      <div id="questList"></div>
+    </div>
     <div id="lives"></div>
     <div id="topRight">
       <div id="coins">🪙 <b id="coinNum">0</b></div>
@@ -71,6 +80,14 @@
       <button id="soundBtn" class="iconBtn">🔊</button>
       <button class="langBtn" data-i18n="language"></button>
       <h1 data-i18n="title"></h1>
+      <fieldset id="playMode" aria-describedby="playModeDetail">
+        <legend data-i18n="playModeHeading"></legend>
+        <div class="playModeOptions">
+          <label><input type="radio" name="playMode" value="survival" checked /> <span data-i18n="playModeSurvival"></span></label>
+          <label><input type="radio" name="playMode" value="relaxed" /> <span data-i18n="playModeRelaxed"></span></label>
+        </div>
+        <p id="playModeDetail" class="note" aria-live="polite"></p>
+      </fieldset>
       <h2 data-i18n="yourAnimals"></h2>
       <div id="cards"></div>
       <p class="coinsLine">🪙 <b id="startCoins">0</b></p>
@@ -117,7 +134,7 @@
       <div id="roomNone">
         <button id="createRoomBtn" class="wide" data-i18n="createRoom"></button>
         <p class="or" data-i18n="orJoin"></p>
-        <div class="joinRow"><input id="codeInput" placeholder="TIGER-1234" maxlength="12" autocomplete="off" /><button id="joinRoomBtn" data-i18n="join"></button></div>
+        <div class="joinRow"><input id="codeInput" placeholder="TIGER-123456" maxlength="12" autocomplete="off" /><button id="joinRoomBtn" data-i18n="join"></button></div>
       </div>
       <div id="roomIn" class="hidden">
         <p class="note" data-i18n="roomCode"></p>
@@ -144,6 +161,7 @@
       <h2 data-i18n="fbAbout"></h2>
       <div id="fbTags"></div>
       <textarea id="fbText" rows="5"></textarea>
+      <p class="note" data-i18n="fbPrivacy"></p>
       <button id="fbSend" class="wide" data-i18n="fbSend"></button>
       <p id="fbStatus" class="note"></p>
     </div>
@@ -201,8 +219,14 @@
     </div>
   </div>
 
-  <div id="loading" class="screen"><div class="loadingText">🐾 Loading…</div></div>
+  <div id="loading" class="screen" role="status" aria-live="polite">
+    <div class="loadingCard">
+      <div class="loadingText">🐾 Loading…</div>
+      <p id="loadingDetail"></p>
+      <button id="loadingRetry" class="wide hidden" type="button">Try again</button>
+    </div>
+  </div>
 
-  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="/src/boot.js"></script>
 </body>
 </html>

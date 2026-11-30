@@ -2,14 +2,25 @@
 import * as THREE from 'three';
 
 export const COLORS = [null, 0xffffff, 0x222222, 0x8b5a2b, 0xd2691e, 0xf2c14e, 0xe63946, 0xff8fab, 0x7b2cbf, 0x3a86ff, 0x2a9d8f, 0x70c050];
-export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses'];
-export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️' };
+export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses', 'farmCap', 'flightGoggles', 'pearlCrown'];
+export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️', farmCap: '🤠', flightGoggles: '🥽', pearlCrown: '🦪' };
 
 const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, ...extra });
 
 function makeAccessory(id) {
   const g = new THREE.Group();
-  if (id === 'crown') {
+  if (id === 'pearlCrown') {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.075, 8, 20), mat(0x70dac6));
+    band.rotation.x = -Math.PI / 2;
+    g.add(band);
+    const pearl = mat(0xffeed9, { roughness: 0.25, emissive: 0x573053 });
+    const bead = new THREE.SphereGeometry(0.12, 12, 8);
+    for (const angle of [-Math.PI / 3, 0, Math.PI / 3]) {
+      const gem = new THREE.Mesh(bead, pearl);
+      gem.position.set(0.34 * Math.sin(angle), angle === 0 ? 0.21 : 0.13, 0.34 * Math.cos(angle));
+      g.add(gem);
+    }
+  } else if (id === 'crown') {
     const gold = mat(0xffd23f, { metalness: 0.7, roughness: 0.25, emissive: 0x4a3000 });
     g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.35, 16, 1, true), gold));
     for (let i = 0; i < 6; i++) {
@@ -21,13 +32,18 @@ function makeAccessory(id) {
       gem.position.set(Math.cos(a) * 0.5, 0.02, Math.sin(a) * 0.5);
       g.add(gem);
     }
-  } else if (id === 'cap') {
-    const c = mat(0xe63946);
+  } else if (id === 'cap' || id === 'farmCap') {
+    const c = mat(id === 'farmCap' ? 0xe4a74e : 0xe63946);
     const top = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), c);
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 16, 1, false, -Math.PI / 2, Math.PI), c);
     brim.position.set(0, 0.02, 0.28);
     brim.scale.set(1, 1, 1.4);
     g.add(top, brim);
+    if (id === 'farmCap') {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.49, 0.5, 0.09, 16), mat(0x663922));
+      band.position.y = 0.055;
+      g.add(band);
+    }
   } else if (id === 'party') {
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 16), mat(0x7b2cbf));
     cone.position.y = 0.45;
@@ -67,15 +83,22 @@ function makeAccessory(id) {
     tail.position.set(0.25, -0.3, 0.35);
     g.add(ring, tail);
     g.userData.neck = true;
-  } else if (id === 'glasses') {
-    const c = mat(0x111111, { roughness: 0.1, metalness: 0.4 });
+  } else if (id === 'glasses' || id === 'flightGoggles') {
+    const goggles = id === 'flightGoggles';
+    const c = mat(goggles ? 0x32679c : 0x111111, { roughness: 0.1, metalness: 0.4 });
+    const frame = goggles ? mat(0xf2c14e) : c;
     for (const s of [-1, 1]) {
       const l = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 16), c);
       l.rotation.x = Math.PI / 2;
       l.position.set(s * 0.2, 0, 0.42);
       g.add(l);
+      if (goggles) {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.038, 8, 16), frame);
+        rim.position.copy(l.position);
+        g.add(rim);
+      }
     }
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.03), c);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.03), frame);
     bridge.position.z = 0.42;
     g.add(bridge);
     g.userData.face = true;

@@ -45,19 +45,18 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 **Update 2.2 (after the first play test)**
 - More realistic animals: fur / feather / scale / hide textures, darker backs and lighter bellies, one smooth body shape, jointed legs with knees and hocks, hooves and paws, feathered wings and fanned tails, fish that bend as they swim, glossy eyes, proper big-cat faces. Animations: walking and galloping gaits, breathing, ear flicks, head turns, tail sway, wing gliding.
 - Harder start: hunger and thirst fall faster, each bite or sip fills less, slower healing, babies are weaker, more XP per level, prey notices you sooner and runs faster, meat eaters fight back harder and chase further, stamina runs out faster, falling from high up hurts, and land animals can drown in deep water. Wild animals still never attack first.
-- 💬 Ideas & feedback form (start screen and menu): she writes ideas and sends them to Dad via WeChat.
+- 💬 Ideas & feedback form (start screen and menu): she writes ideas and deliberately shares them with Dad via the device share sheet or WeChat. Nothing is submitted automatically.
 - `viewer.html` (dev only): shows every animal side by side for checking models.
 
 **Version 3: play with friends online**
-- 👫 *Play with friends* (start screen and in-game menu): type a nickname, make a room (gets a code like `TIGER-4821`), and invite friends with a link via WeChat; or join with a friend's code.
+- 👫 *Play with friends* (start screen and in-game menu): type a nickname, make a room (gets a code like `TIGER-482193`), and invite friends with a link via WeChat; or join with a friend's code.
 - Friends appear in your world with their animal, a name tag and a blue dot on the map. The room maker picks the world; friends who join go straight there (even if they haven't unlocked it yet). If the room maker travels, friends get a "follow" button.
 - Quick chat bubbles (💬): Hi! / Follow me! / Help! / Look! / Friends! / Haha. No free typing, to keep it safe.
 - "Friends can attack each other" switch (off by default, only the room maker can change it). Beating a friend gives +15 coins.
 - How it works: no server of our own and no accounts. Positions go through a free public MQTT relay (EMQX, with HiveMQ and Mosquitto as backups) on a private topic named by the room code. Only the nickname, animal, position and simple actions are sent.
 - Shared wild animals: when friends are in the same world, one player's game (the one with the smallest internal id) runs all wild animals and sends their positions 4 times a second, so everyone sees the same animals. Plant eaters run from whoever is closest; meat eaters chase whoever attacked them. Hits, kills (coins/XP go to whoever made the kill) and eating meat are all shared. If that player leaves, another friend's game takes over automatically.
-- ⌨️ Text chat: up to 80 characters, with a simple bad-word filter, and links and phone numbers are hidden. Messages show in a small chat box and as a bubble over the player.
-- 🎙️ Voice chat (hold-to-talk): peer-to-peer audio (WebRTC) using public STUN servers, including ones that work in mainland China. There is no TURN relay, so on some mobile networks the voice connection may fail; text chat still works then.
-- Limits: the free relay has no guarantee of uptime; anyone who knows a room code can join that room.
+- Child-safe communication: only the six preset quick-chat messages are enabled. Free text and voice remain disabled while the game uses a public relay, because a word filter cannot make open chat safe for children.
+- Limits: the free relay has no guarantee of uptime; only share a room code with people you know.
 
 **Update 3.1: easier to find food**
 - Glowing icons float over the nearest food your animal can eat (🍓 berries for birds, 🌿 water weeds for fish, 🍖 meat for meat eaters) and over the nearest place to drink (💧). They get bigger with distance so you can see them from far away.
@@ -112,6 +111,26 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
   - Person: 📢 Roar and 👁️ Eagle Eye.
 - 🎨 Customise (button top right): body colour (or shirt colour for the person) and an accessory (crown, cap, party hat, flower, bow, scarf, sunglasses). Saved per animal, and friends see it.
 - 🧑 Play as a person (free, in "Your animals"): walk, run, punch, eat berries. Walk up to a horse, white horse, donkey or zebra and tap 🐎 to ride it (you get the horse's speed and kick); tap ⬇️ to get off and the horse stays there. Horses and farm animals are calm around people. Friends see you riding.
+
+**Pony Farm Adventure**
+- Choose the horse and Golden Wind Plains. Follow the star to Sunny Farm, then pass three flags around the windmill to unlock the farm cap in Customise. The first ride is untimed, and hunger and thirst drop more slowly during the solo guided ride.
+- After your first finish, select **Try a timed ride** and cross the glowing start marker. Your fastest time is saved on this device. **Free play** lets you leave the trail and explore.
+
+**Parrot Ring Flight**
+- Choose the parrot and Golden Wind Plains. Take off and fly to the golden beacon, then fly through three rings. The guide points you toward the next target and tells you when to climb or descend. Finishing the untimed first flight unlocks goggles in Customise.
+- Return to the beacon to race your own best time. The record is saved on this device.
+
+**Goldfish Treasure Trail**
+- Choose the goldfish and Golden Wind Plains. Find the green beacon in Blue Mirror Lake and collect three pearls at different depths. The first swim is untimed and unlocks a pearl crown in Customise.
+- Return to the beacon to start a timed swim. Your best time is saved on this device.
+
+**Recommended quests**
+- The quest panel highlights one suggested goal and shows two optional goals. Recommendations favor your movement ability, low food or water, and a nearby undiscovered home.
+- Each world keeps separate task progress for land, sky, and water animals. Aquatic animals get swimming, feeding, and other water-friendly goals. Compatible older quests carry over with their progress.
+
+**Relaxed exploration**
+- Pick a solo play style before choosing an animal. Relaxed exploration slows hunger and thirst and lets you continue from your discovered home or the starting area without losing a life, level, or XP.
+- The choice is saved on the device. Friends’ rooms use the survival rules.
 
 ## Coming next
 

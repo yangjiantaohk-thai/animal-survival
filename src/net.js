@@ -10,12 +10,19 @@ const BROKERS = [
 ];
 const BASE = 'animal-survival-game/v3/';
 const WORDS = ['TIGER', 'PANDA', 'EAGLE', 'SHARK', 'OTTER', 'MOOSE', 'LLAMA', 'KOALA', 'ZEBRA', 'BISON', 'RAVEN', 'GECKO', 'HIPPO', 'LEMUR', 'WHALE', 'CAMEL'];
+const ROOM_DIGITS = 6;
+const MAX_MESSAGE_BYTES = 8192;
 
 export function makeRoomCode() {
-  return `${WORDS[Math.floor(Math.random() * WORDS.length)]}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+  const min = 10 ** (ROOM_DIGITS - 1);
+  return `${WORDS[Math.floor(Math.random() * WORDS.length)]}-${String(Math.floor(min + Math.random() * min * 9))}`;
 }
 export function cleanCode(s) {
-  return String(s || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+  return String(s || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 14);
+}
+export const isRoomCode = (s) => /^[A-Z]+-\d{6}$/.test(cleanCode(s));
+export function cleanNickname(s) {
+  return String(s || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
 }
 
 export const net = {
@@ -55,6 +62,7 @@ function tryBroker(i, onDone) {
   });
   c.on('close', () => { if (ok && net.client === c) setStatus('connecting'); });
   c.on('message', (topic, buf) => {
+    if (buf.length > MAX_MESSAGE_BYTES) return;
     let m;
     try { m = JSON.parse(buf.toString()); } catch { return; }
     if (!m || m.id === net.id) return;
