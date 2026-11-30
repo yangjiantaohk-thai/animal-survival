@@ -4,7 +4,7 @@ import { createFarmRide, FARM_CHECKPOINTS, FARM_STAR } from '../src/farm-ride.js
 import { heightAt, SPAWN } from '../src/world.js';
 
 function visit(ride, point, dt = 0.5) {
-  return ride.update(point.x, point.z, dt);
+  return ride.update(point, dt);
 }
 
 test('the saved star unlocks the three ordered flags and a single first-finish reward', () => {

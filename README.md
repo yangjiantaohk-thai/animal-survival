@@ -117,6 +117,10 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - Choose the horse and Golden Wind Plains. Follow the star to Sunny Farm, then pass three flags around the windmill to unlock the farm cap in Customise. The first ride is untimed, and hunger and thirst drop more slowly during the solo guided ride.
 - After your first finish, select **Try a timed ride** and cross the glowing start marker. Your fastest time is saved on this device. **Free play** lets you leave the trail and explore.
 
+**Parrot Ring Flight**
+- Choose the parrot and Golden Wind Plains. Take off and fly to the golden beacon, then fly through three rings. The guide points you toward the next target and tells you when to climb or descend. Finishing the untimed first flight unlocks goggles in Customise.
+- Return to the beacon to race your own best time. The record is saved on this device.
+
 ## Coming next
 
 - More ideas from the feedback form
