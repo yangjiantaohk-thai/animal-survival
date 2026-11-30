@@ -10,7 +10,7 @@ html, body {
 button { font: inherit; color: inherit; border: none; cursor: pointer; touch-action: none; }
 
 /* ---------- HUD */
-#hud { position: fixed; inset: 0; pointer-events: none; }
+#hud { position: fixed; inset: 0; pointer-events: none; isolation: isolate; }
 #hud button, #minimap, #joyZone { pointer-events: auto; }
 #stats {
   position: absolute; left: calc(10px + env(safe-area-inset-left)); top: calc(10px + env(safe-area-inset-top));
@@ -241,6 +241,7 @@ html, body, #hud, canvas { touch-action: none; }
 #questHead .tog { margin-left: auto; }
 #quests.closed #questList { display: none; }
 #quests.closed .tog { transform: rotate(-90deg); }
+#quests:has(#farmRide:not(.hidden)) { z-index: 1; }
 #quests.farm-active #questHead, #quests.farm-active #questList { display: none; }
 #farmRide { padding: 5px 2px; line-height: 1.3; }
 #farmRide b, #farmRideArrow { color: #ffe082; }
