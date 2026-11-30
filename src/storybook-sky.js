@@ -3,7 +3,8 @@ import { makeNoise, mulberry32 } from './noise.js';
 
 const width = 1024;
 const height = 256;
-const cloudCeiling = 0.62;
+export const storybookCloudCeiling = 0.62;
+let cloudTexture;
 
 // Paint the cloud banks once into a wraparound atlas for the sky shader.
 function paintClouds() {
@@ -64,12 +65,16 @@ function paintClouds() {
   return map;
 }
 
+export function storybookClouds() {
+  return (cloudTexture ??= paintClouds());
+}
+
 export function createStorybookSky(sunDir) {
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(1000, 32, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { sunDir: { value: sunDir }, clouds: { value: paintClouds() }, cloudCeiling: { value: cloudCeiling }, wind: { value: 0 } },
+      uniforms: { sunDir: { value: sunDir }, clouds: { value: storybookClouds() }, cloudCeiling: { value: storybookCloudCeiling }, wind: { value: 0 } },
       vertexShader: `
         varying vec3 vDir;
         void main() {

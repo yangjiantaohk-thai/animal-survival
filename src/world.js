@@ -5,9 +5,10 @@ import { makeNoise, mulberry32 } from './noise.js';
 import { BIOMES } from './biomes.js';
 import { buildFarm, buildLandmark } from './props.js';
 import { buildDecor } from './decor.js';
-import { farmTrailDistance, farmYardCoverage, lakeRibbonGeometry, plantTrailFlowers, plantTrailVerge, storybookGroundLight, storybookWater, swayLakePlants } from './storybook.js';
+import { farmTrailDistance, farmYardCoverage, lakeRibbonGeometry, plantTrailFlowers, plantTrailVerge, storybookGroundLight, swayLakePlants } from './storybook.js';
 import { createMeadowPaint, createPlainsTrunk, paintCanopy, plantOakDetails } from './painted-plains.js';
 import { detailBlueMirrorLake } from './lake-art.js';
+import { paintLakeSurface } from './lake-surface.js';
 
 export const WORLD_SIZE = 500;
 export const WORLD_R = 232; // players and animals stay inside this radius
@@ -217,7 +218,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   const waterMesh = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({
     color: B.water, transparent: true, opacity: 0.74, roughness: 0.12, metalness: 0.15, side: THREE.DoubleSide,
   }));
-  if (storybook) storybookWater(waterMesh.material, storyClock, B.sky.sunDir);
+  if (storybook) paintLakeSurface(waterMesh.material, storyClock, B.sky.sunDir, pos, WORLD_SIZE, SEG + 1);
   waterMesh.renderOrder = 1;
   root.add(waterMesh);
   const waterBase = storybook ? null : Float32Array.from(wg.attributes.position.array);

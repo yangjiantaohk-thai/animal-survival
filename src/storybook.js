@@ -149,53 +149,6 @@ export function swayLakePlants(material, clock) {
   };
 }
 
-// Two layered ripples drive both the surface and its highlights. This replaces the
-// grassland's CPU-side geometry update and leaves the collision waterline unchanged.
-export function storybookWater(material, clock, sunDirection) {
-  const sunlight = { value: new THREE.Vector3(...sunDirection).normalize() };
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.storyTime = clock;
-    shader.uniforms.storySun = sunlight;
-    shader.vertexShader = `uniform float storyTime;
-      varying vec3 vStoryWater;
-      ${shader.vertexShader}`.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      transformed.y += 0.045 * sin(dot(position.xz, vec2(0.71, 0.43)) - storyTime * 1.7)
-                     + 0.035 * cos(dot(position.xz, vec2(-0.33, 1.16)) + storyTime * 1.3);
-      vStoryWater = transformed;
-    `);
-    shader.fragmentShader = `uniform float storyTime;
-      uniform vec3 storySun;
-      varying vec3 vStoryWater;
-      ${shader.fragmentShader}`.replace('#include <color_fragment>', `
-      #include <color_fragment>
-      vec2 storyXZ = vStoryWater.xz;
-      vec3 storyView = normalize(cameraPosition - vStoryWater);
-      vec2 storySlope = 0.10 * sin(dot(storyXZ, vec2(0.71, 0.43)) - storyTime * 1.7) * vec2(0.71, 0.43)
-                      + 0.08 * cos(dot(storyXZ, vec2(-0.33, 1.16)) + storyTime * 1.3) * vec2(-0.33, 1.16);
-      vec3 storyNormal = normalize(vec3(storySlope.x, 1.0, storySlope.y));
-      float storyFacing = clamp(abs(dot(storyNormal, storyView)), 0.0, 1.0);
-      float storyEdge = pow(1.0 - storyFacing, 4.0);
-      float storyGlint = pow(max(dot(storyNormal, normalize(storyView + storySun)), 0.0), 90.0);
-      bool storyUnder = cameraPosition.y < 0.0;
-      vec3 storyBlue = storyUnder
-        ? mix(vec3(0.026, 0.44, 0.64), vec3(0.22, 0.65, 0.86), storyEdge)
-        : mix(vec3(0.043, 0.48, 0.63), vec3(0.26, 0.65, 0.83), storyEdge);
-      float storyBands = 0.5 + 0.5 * sin(storyXZ.x * 1.1 + storyXZ.y * 1.65 + storyTime * 1.6 + sin(storyXZ.y * 0.65) * 1.6);
-      diffuseColor.rgb = storyBlue * (0.67 + 0.33 * storyBands) + vec3(0.68, 0.54, 0.29) * storyGlint;
-      diffuseColor.a *= storyUnder ? mix(0.44, 0.78, storyEdge) : mix(0.75, 1.0, storyEdge);
-    `).replace('#include <emissivemap_fragment>', `
-      #include <emissivemap_fragment>
-      if (storyUnder) {
-        float ripple = sin(storyXZ.x * 0.91 + storyXZ.y * 0.66 + storyTime * 0.75);
-        ripple += 0.75 * sin(storyXZ.y * 1.31 - storyXZ.x * 0.42 - storyTime * 1.15);
-        float glimmer = smoothstep(0.4, 1.60, ripple) * (1.0 - 0.62 * storyEdge);
-        totalEmissiveRadiance += vec3(0.010, 0.09, 0.13) + vec3(0.036, 0.19, 0.23) * glimmer;
-      }
-    `);
-  };
-}
-
 // Sunlit patches on the meadow and moving caustics in the existing terrain pass.
 export function storybookGroundLight(material, clock) {
   const roadLegs = segments.map(({ x, z, ux, uz }) => new THREE.Vector4(x, z, ux, uz));
