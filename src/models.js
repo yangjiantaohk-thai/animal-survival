@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { hasGltf, buildGltf, animateGltf } from './gltfModels.js';
 import { hasHuman, buildHumanPlayer, animateHumanPlayer } from './people.js';
+import { buildStorybookGoldfish } from './goldfish-model.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -561,11 +562,6 @@ function fish(o) {
     if (mammal) part(G.body, mB, [s * 0.16 * S, 0, -0.14 * S], [0.22 * S, 0.035 * S, 0.14 * S], tail, [0, s * -0.55, 0]);
     else part(G.sph, finMat, [0, s * 0.13 * S, -0.2 * S], [0.015 * S, o.fancy ? 0.3 * S : 0.2 * S, 0.27 * S], tail, [s * 0.6, 0, 0]);
   }
-  if (o.storybook) {
-    const gold = finMat.clone();
-    gold.color.setHex(0xffe5a7);
-    for (const s of [-1, 1]) part(G.sph, gold, [s * 0.045 * S, s * 0.18 * S, -0.32 * S], [0.019 * S, 0.21 * S, 0.31 * S], tail, [s * 0.53, s * 0.1, 0]);
-  }
   return { kind: 'fish', root, body, head, rear, tail, pecs, phase: Math.random() * 6 };
 }
 
@@ -654,7 +650,7 @@ export const SPECIES = {
 
   // ---------------- WATER
   goldfish: { type: 'water', diet: 'plant', hp: 50, atk: 7, speed: 6, dash: 15, radius: 0.35, eye: 0.3, price: 0, emoji: '🐠', en: 'Goldfish', zh: '金鱼', attack: 'bite', landTime: 9,
-    build: () => F({ S: 0.8, len: 1, body: 0xf78a24, belly: 0xffcc78, fin: 0xffaf5a, fancy: true, storybook: true }) },
+    build: buildStorybookGoldfish },
   minnow: { type: 'water', diet: 'plant', ai: 'flee', hp: 25, atk: 4, speed: 6, dash: 14, radius: 0.25, eye: 0.25, price: 30, coins: 4, xp: 10, emoji: '🐟', en: 'Minnow', zh: '小鲦鱼', attack: 'bite', landTime: 6,
     build: () => F({ S: 0.45, len: 1.2, body: 0x9fb3c0, belly: 0xe6eef2, fin: 0xc8d6e0 }) },
   salmon: { type: 'water', diet: 'meat', ai: 'flee', hp: 70, atk: 9, speed: 7, dash: 17, radius: 0.45, eye: 0.35, price: 100, coins: 8, xp: 16, emoji: '🐟', en: 'Salmon', zh: '三文鱼', attack: 'bite', landTime: 8,
@@ -684,7 +680,7 @@ export const SHOP_ORDER = Object.keys(SPECIES).filter((k) => !SPECIES[k].alias)
 export function buildModel(sp, opts = {}) {
   if (sp === 'human' && hasHuman()) { const h = buildHumanPlayer(opts.shirt); h.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return h; }
   const m = hasGltf(sp) ? buildGltf(sp) : SPECIES[sp].build();
-  m.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  m.root.traverse((o) => { if (o.isMesh && !o.userData.skipShadow) o.castShadow = true; });
   m.mats = [];
   m.root.traverse((o) => { if (o.isMesh && !m.mats.includes(o.material)) m.mats.push(o.material); });
   return m;
