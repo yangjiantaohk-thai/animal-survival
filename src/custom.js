@@ -118,12 +118,36 @@ function headOf(m) {
   return { head: head || neck, neck: neck || head };
 }
 
+function tintPaintedCoat(mesh, color) {
+  const { coatVertices, coatColors } = mesh.userData;
+  if (color == null && !coatColors) return;
+  if (!coatColors) {
+    // Pony instances share their source mesh until a player changes its coat.
+    mesh.userData.coatColors = mesh.geometry.getAttribute('color');
+    mesh.geometry = mesh.geometry.clone();
+  }
+  const source = mesh.userData.coatColors;
+  const painted = mesh.geometry.getAttribute('color');
+  const tint = color == null ? null : new THREE.Color(color);
+  const vertex = new THREE.Color();
+  for (let i = 0; i < coatVertices; i++) {
+    vertex.fromBufferAttribute(source, i);
+    if (tint) vertex.lerp(tint, 0.6);
+    painted.setXYZ(i, vertex.r, vertex.g, vertex.b);
+  }
+  painted.needsUpdate = true;
+}
+
 // cu: { color, acc } ; size: rough head size in metres
 export function applyCustom(m, cu, size = 0.4) {
   if (!m) return;
   // colour: blend every material toward the chosen colour (keeping shading and patterns)
   m.root.traverse((o) => {
     if (!o.isMesh || o.userData.isAcc) return;
+    if (o.userData.coatVertices) {
+      tintPaintedCoat(o, cu?.color);
+      return;
+    }
     for (const mt of [].concat(o.material)) {
       if (!mt.color) continue;
       mt.userData.orig ??= mt.color.getHex();
