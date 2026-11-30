@@ -113,6 +113,10 @@ Open http://localhost:5199. Phones and iPads on the **same Wi‑Fi** can open th
 - 🎨 Customise (button top right): body colour (or shirt colour for the person) and an accessory (crown, cap, party hat, flower, bow, scarf, sunglasses). Saved per animal, and friends see it.
 - 🧑 Play as a person (free, in "Your animals"): walk, run, punch, eat berries. Walk up to a horse, white horse, donkey or zebra and tap 🐎 to ride it (you get the horse's speed and kick); tap ⬇️ to get off and the horse stays there. Horses and farm animals are calm around people. Friends see you riding.
 
+**Pony Farm Adventure**
+- Choose the horse and Golden Wind Plains. Follow the star to Sunny Farm, then pass three flags around the windmill to unlock the farm cap in Customise. The first ride is untimed, and hunger and thirst drop more slowly during the solo guided ride.
+- After your first finish, select **Try a timed ride** and cross the glowing start marker. Your fastest time is saved on this device. **Free play** lets you leave the trail and explore.
+
 ## Coming next
 
 - More ideas from the feedback form

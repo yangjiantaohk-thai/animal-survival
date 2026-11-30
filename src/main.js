@@ -10,6 +10,7 @@ import { createAmbient } from './ambient.js';
 import { createGrass } from './grass.js';
 import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './custom.js';
 import { newQuest, questText, createTreasures } from './quests.js';
+import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS } from './farm-ride.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople, play as playHuman } from './people.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
@@ -636,6 +637,10 @@ function startGame(sp) {
   if (room && P.s.type !== 'water') { P.x += rand(-5, 5); P.z += rand(-3, 3); P.y = heightAt(P.x, P.z); } // friends don't spawn inside each other
   P.maxHp = Math.round(P.s.hp * levelMult());
   P.hp = P.maxHp; P.hunger = 85; P.thirst = 85; P.stamina = 100;
+  farmRide.reset();
+  farmRidePaused = false;
+  const firstTarget = farmRideActive() && !farmRideProgress.complete ? farmRide.target : null;
+  if (firstTarget) P.yaw = Math.atan2(firstTarget.x - P.x, firstTarget.z - P.z);
   camYaw = P.yaw;
   for (const n of npcs) {
     if (!n.dead && Math.hypot(n.x - P.x, n.z - P.z) < 25) {
@@ -656,8 +661,9 @@ function startGame(sp) {
   $('btnRider').textContent = '🧑';
   if (save.riders?.[sp]) setRider(true);
   if (newDayLives) { newDayLives = false; setTimeout(() => toast(t('newDay'), 'level'), 800); }
-  if (!save.tutorialDone) startTutorial();
-  else hideTutorial();
+  hideTutorial();
+  syncFarmRideTutorial();
+  renderFarmRide();
   renderPowers();
   renderQuests();
   updateHud(true);
@@ -707,6 +713,8 @@ function addXp(x) {
 function die() {
   if (!P.alive) return;
   P.alive = false;
+  farmRide.reset();
+  renderFarmRide();
   P.flying = false; P.dive = null;
   if (P.rideSp) dismount();
   sfx('die');
@@ -735,6 +743,7 @@ function respawn() {
   for (const n of npcs) n.provoked = 0;
   mode = 'play';
   showScreen(null);
+  renderFarmRide();
   updateHud(true);
 }
 
@@ -955,14 +964,15 @@ function updatePlayer(dt) {
   if (P.inWater !== wasInWater && s.type !== 'water') sfx('splash', 0.6);
 
   // survival
-  P.hunger -= dt * 0.5;
+  const survivalDt = farmRideActive() && !farmRideProgress.complete && !room ? dt * 0.25 : dt;
+  P.hunger -= survivalDt * 0.5;
   if (s.type === 'water') {
     if (P.inWater) P.thirst = Math.min(100, P.thirst + 25 * dt);
     else {
       P.thirst -= (100 / (s.landTime || 9)) * dt;
       if (P.warnT <= 0 && P.thirst < 60) { toast(t('outOfWater')); P.warnT = 6; }
     }
-  } else P.thirst -= dt * 0.6;
+  } else P.thirst -= survivalDt * 0.6;
   P.hunger = Math.max(0, P.hunger);
   P.thirst = Math.max(0, P.thirst);
   if (P.hunger <= 0 || P.thirst <= 0) {
@@ -1126,6 +1136,11 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     const fx2 = (f.x - ox) * k, fz2 = (f.z - oz) * k;
     if (fx2 > 0 && fz2 > 0 && fx2 < size && fz2 < size) ctx.fillText(FOOD_ICON[f.kind][0], fx2, fz2);
   }
+  if (farmRideActive()) {
+    const target = farmRide.target;
+    ctx.fillStyle = '#ffe082';
+    ctx.fillText(farmRide.stage === 'star' ? '⭐' : '🏁', clamp((target.x - ox) * k, 10, size - 10), clamp((target.z - oz) * k, 10, size - 10));
+  }
   for (const p of peers.values()) {
     if (p.away || !p.m) continue;
     const px = (p.x - ox) * k, pz = (p.z - oz) * k;
@@ -1202,7 +1217,7 @@ function updateHud(force) {
   $('btnAttack').textContent = P.s.type === 'sky' && P.flying ? t('dive') : P.s.type === 'land' && input.sprint ? t('charge') : P.dashT > 0 ? t('tailSlap') : t(P.s.attack);
 
   const H = homeOf();
-  const showCompass = !a.homes[B.id] && (save.tutorialDone || tut.steps[tut.i] === 'home');
+  const showCompass = !farmRideActive() && !a.homes[B.id] && (save.tutorialDone || tut.steps[tut.i] === 'home');
   $('compass').classList.toggle('hidden', !showCompass);
   homeBeacon.visible = showCompass;
   if (showCompass) {
@@ -1872,9 +1887,11 @@ function renderCustomize() {
   const ab = $('cuAcc');
   ab.innerHTML = '';
   for (const a of ACCESSORIES) {
+    if (a === 'farmCap' && (cuSp !== 'horse' || !farmRideProgress.complete)) continue;
     const b = document.createElement('button');
     b.className = `acc ${cu.acc === a ? 'on' : ''}`;
     b.textContent = ACC_ICON[a];
+    if (a === 'farmCap') b.setAttribute('aria-label', t('farmRideCap'));
     b.addEventListener('click', () => { cu.acc = a; applyCustomNow(); });
     ab.appendChild(b);
   }
@@ -2010,6 +2027,107 @@ function updateTutorial(dt) {
   if (step === 'home' && animalSave(P.sp).homes[B.id]) tutEvent('home');
 }
 
+// ================= pony farm adventure =================
+const farmRideProgress = (save.farmRide ||= {});
+const farmRide = createFarmRide(farmRideProgress);
+let farmRidePaused = false;
+const farmRideMarker = new THREE.Group();
+const farmRideRing = new THREE.Mesh(
+  new THREE.TorusGeometry(FARM_GATE_RADIUS, 0.12, 8, 40),
+  new THREE.MeshBasicMaterial({ color: 0xffd34d, depthWrite: false }),
+);
+farmRideRing.rotation.x = -Math.PI / 2;
+farmRideMarker.add(farmRideRing);
+const farmRideStar = textSprite('⭐', '#84531e', '#fff', 4);
+const farmRideFlag = textSprite('🏁', '#32674a', '#fff', 4);
+farmRideMarker.add(farmRideStar, farmRideFlag);
+farmRideMarker.visible = false;
+if (world.farm) scene.add(farmRideMarker);
+
+function farmRideAvailable() {
+  return !!world.farm && P.sp === 'horse';
+}
+
+function farmRideActive() {
+  return farmRideAvailable() && P.alive && !farmRidePaused && !!farmRide.target;
+}
+
+function syncFarmRideTutorial() {
+  const tutorial = $('tutorial');
+  const guideActive = farmRideActive();
+  if (!guideActive && !save.tutorialDone && !tut.steps.length) startTutorial();
+  tutorial.classList.toggle('hidden', guideActive || save.tutorialDone);
+}
+
+function renderFarmRide() {
+  const available = farmRideAvailable() && P.alive;
+  const active = farmRideActive();
+  $('farmRide').classList.toggle('hidden', !available);
+  $('quests').classList.toggle('farm-active', active);
+  farmRideMarker.visible = active;
+  if (!available) return;
+  const stage = farmRide.stage;
+  const label = farmRidePaused ? 'farmRidePaused' : {
+    star: 'farmRideStar', course: 'farmRideGate', ready: 'farmRideReady', done: 'farmRideDone',
+  }[stage];
+  $('farmRideStep').textContent = t(label, { i: farmRide.gate, n: FARM_CHECKPOINTS.length });
+  $('farmRideAction').textContent = t(active ? 'farmRideFree' : stage === 'done' ? 'farmRideReplay' : 'farmRideResume');
+  $('farmRideArrow').classList.toggle('hidden', !active);
+  $('farmRideDetails').textContent = !active && farmRideProgress.bestMs
+    ? t('farmRideBest', { s: (farmRideProgress.bestMs / 1000).toFixed(1) }) : '';
+}
+
+function updateFarmRide(dt) {
+  if (!farmRideActive()) return;
+  const event = farmRide.update(P.x, P.z, dt);
+  if (event === 'star') {
+    save.coins += 10;
+    persist();
+    toast(t('farmRideStarFound'), 'discover');
+  } else if (event === 'reward') {
+    const custom = (save.custom.horse ||= { color: null, acc: 'none' });
+    if (!custom.acc || custom.acc === 'none') {
+      custom.acc = 'farmCap';
+      applyCustom(P.m, custom, accSize(P.s));
+    }
+    persist();
+    toast(t('farmRideReward'), 'level');
+    syncFarmRideTutorial();
+  } else if (event === 'record' || event === 'finish') {
+    if (event === 'record') persist();
+    toast(t(event === 'record' ? 'farmRideRecord' : 'farmRideFinish', { s: farmRide.elapsed.toFixed(1) }), 'discover');
+    syncFarmRideTutorial();
+  } else if (event) sfx('click');
+  if (event) renderFarmRide();
+
+  const target = farmRide.target;
+  if (!target) return;
+  const { x, z } = target;
+  const rel = Math.atan2(x - P.x, z - P.z) - camYaw;
+  $('farmRideArrow').style.transform = `rotate(${-rel}rad)`;
+  const distance = `${Math.round(Math.hypot(x - P.x, z - P.z))} m`;
+  const details = farmRide.timed && farmRide.stage === 'course' ? `${distance} · ${farmRide.elapsed.toFixed(1)} s` : distance;
+  const detailsEl = $('farmRideDetails');
+  if (detailsEl.textContent !== details) detailsEl.textContent = details;
+  farmRideMarker.position.set(x, heightAt(x, z) + 0.22, z);
+  farmRideStar.visible = farmRide.stage === 'star';
+  farmRideFlag.visible = !farmRideStar.visible;
+  farmRideStar.position.y = farmRideFlag.position.y = 5 + Math.sin(time * 3) * 0.3;
+}
+
+$('farmRideAction').addEventListener('click', () => {
+  if (mode !== 'play' || !farmRideAvailable() || !P.alive) return;
+  if (farmRideActive()) {
+    farmRide.reset();
+    farmRidePaused = true;
+  } else {
+    farmRidePaused = false;
+    if (farmRide.stage === 'done') farmRide.replay();
+  }
+  syncFarmRideTutorial();
+  renderFarmRide();
+});
+
 // ================= screens: start, shop, worlds =================
 const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen', 'friends', 'switcher', 'customize'];
 function showScreen(id) {
@@ -2111,6 +2229,7 @@ function goTitle() {
   mode = 'title';
   if (P.m) { scene.remove(P.m.root); P.m = null; }
   P.sp = null; P.s = null;
+  renderFarmRide();
   hideTutorial();
   $('hud').classList.add('hidden');
   renderStart();
@@ -2120,6 +2239,7 @@ function goTitle() {
 function refreshLang() {
   applyI18n();
   renderQuests();
+  renderFarmRide();
   renderFriends();
   renderStart();
   if (mode === 'shop') renderShop();
@@ -2374,7 +2494,8 @@ $('loading').classList.add('hidden');
 const clock = new THREE.Clock();
 function loop() {
   requestAnimationFrame(loop);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const frameTime = clock.getDelta();
+  const dt = Math.min(frameTime, 0.05);
   time += dt;
   world.update(time, dt, camera.position);
   grass.update(time, P.sp ? P.x : camera.position.x, P.sp ? P.z : camera.position.z);
@@ -2408,9 +2529,10 @@ function loop() {
       renderQuests();
     }
     if (mode === 'play') {
+      updateFarmRide(frameTime);
       updateExploration(dt);
       updateMinimap(dt);
-      updateTutorial(dt);
+      if (!farmRideActive()) updateTutorial(dt);
       updateHud();
       ambientCalls(dt);
     }
