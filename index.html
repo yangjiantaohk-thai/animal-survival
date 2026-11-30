@@ -80,6 +80,14 @@
       <button id="soundBtn" class="iconBtn">🔊</button>
       <button class="langBtn" data-i18n="language"></button>
       <h1 data-i18n="title"></h1>
+      <fieldset id="playMode" aria-describedby="playModeDetail">
+        <legend data-i18n="playModeHeading"></legend>
+        <div class="playModeOptions">
+          <label><input type="radio" name="playMode" value="survival" checked /> <span data-i18n="playModeSurvival"></span></label>
+          <label><input type="radio" name="playMode" value="relaxed" /> <span data-i18n="playModeRelaxed"></span></label>
+        </div>
+        <p id="playModeDetail" class="note" aria-live="polite"></p>
+      </fieldset>
       <h2 data-i18n="yourAnimals"></h2>
       <div id="cards"></div>
       <p class="coinsLine">🪙 <b id="startCoins">0</b></p>
