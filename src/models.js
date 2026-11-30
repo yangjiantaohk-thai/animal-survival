@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { hasGltf, buildGltf, animateGltf } from './gltfModels.js';
 import { hasHuman, buildHumanPlayer, animateHumanPlayer } from './people.js';
 import { buildStorybookGoldfish } from './goldfish-model.js';
+import { createParrotPlumage } from './parrot-plumage.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -445,9 +446,17 @@ function bird(o) {
   if (o.face) part(G.body, skin(o.face, 'feather', true), [0, 0, 0.12 * S], [0.19 * S, 0.18 * S, 0.07 * S], head);
   const beak = glossy(o.beak);
   const bk = o.beakSize || 1;
-  part(G.cone, beak, [0, -0.01 * S, (0.2 + 0.08 * bk) * S], [0.075 * S * Math.sqrt(bk), 0.2 * S * bk, 0.07 * S * Math.sqrt(bk)], head, [Math.PI / 2 + 0.3, 0, 0]);
-  part(G.cone, beak, [0, -0.06 * S, (0.17 + 0.05 * bk) * S], [0.055 * S * Math.sqrt(bk), 0.13 * S * bk, 0.05 * S], head, [Math.PI / 2 + 0.05, 0, 0]);
-  if (o.hooked) part(G.sph, beak, [0, -0.06 * S, (0.2 + 0.1 * bk) * S], [0.06 * S, 0.09 * S, 0.07 * S], head);
+  if (o.storybook) {
+    const tip = plain(0x695145, 0.49);
+    part(G.sph, beak, [0, -0.02 * S, 0.22 * S], [0.10 * S, 0.09 * S, 0.095 * S], head, [-0.32, 0, 0]);
+    part(G.sph, tip, [0, -0.073 * S, 0.28 * S], [0.065 * S, 0.089 * S, 0.05 * S], head, [-0.48, 0, 0]);
+    const crest = skin(0xf96332, 'feather');
+    part(G.sph, crest, [0, 0.181 * S, -0.038 * S], [0.054 * S, 0.049 * S, 0.14 * S], head, [0.31, 0, 0]);
+  } else {
+    part(G.cone, beak, [0, -0.01 * S, (0.2 + 0.08 * bk) * S], [0.075 * S * Math.sqrt(bk), 0.2 * S * bk, 0.07 * S * Math.sqrt(bk)], head, [Math.PI / 2 + 0.3, 0, 0]);
+    part(G.cone, beak, [0, -0.06 * S, (0.17 + 0.05 * bk) * S], [0.055 * S * Math.sqrt(bk), 0.13 * S * bk, 0.05 * S], head, [Math.PI / 2 + 0.05, 0, 0]);
+    if (o.hooked) part(G.sph, beak, [0, -0.06 * S, (0.2 + 0.1 * bk) * S], [0.06 * S, 0.09 * S, 0.07 * S], head);
+  }
   if (o.eyePatch) for (const s of [-1, 1]) part(G.sph, plain(o.eyePatch, 0.6), [s * 0.14 * S, 0.04 * S, 0.08 * S], [0.07 * S, 0.08 * S, 0.06 * S], head);
   eyePair(head, 0.155 * S, 0.05 * S, 0.08 * S, (o.storybook ? 0.058 : 0.042) * S, o.iris ?? 0x1a1208, o.iris ? 0x050505 : null, 1.2);
   if (o.storybook) {
@@ -456,26 +465,33 @@ function bird(o) {
   }
 
   // wings: shoulder (arm) + hand, with secondary and primary feathers
+  const plumage = o.storybook ? createParrotPlumage() : null;
   const mW = skin(o.wing, 'feather'), mT = skin(o.wingTip, 'feather');
-  const mBand = o.storybook ? skin(0xffce4d, 'feather') : mW;
+  const shoulderCover = skin(o.wing, 'feather', true);
+  const handCover = skin(o.wingTip, 'feather', true);
   const wings = [];
   for (const s of [-1, 1]) {
     const shoulder = new THREE.Group();
     shoulder.position.set(s * 0.24 * S, 0.12 * S, 0.1 * S);
     torso.add(shoulder);
-    part(G.body, skin(o.wing, 'feather', true), [s * 0.28 * S, 0, -0.05 * S], [0.32 * S, 0.05 * S, 0.2 * S], shoulder);
-    for (let k = 0; k < 5; k++) part(G.sph, mBand, [s * (0.1 + 0.1 * k) * S, -0.01 * S, -0.26 * S], [0.055 * S, 0.012 * S, 0.22 * S], shoulder, [0, s * 0.1, 0]);
+    part(G.body, shoulderCover, [s * 0.28 * S, 0, -0.05 * S], [0.32 * S, 0.05 * S, 0.2 * S], shoulder);
     const hand = new THREE.Group();
     hand.position.set(s * 0.56 * S, 0, -0.02 * S);
     shoulder.add(hand);
-    part(G.body, skin(o.wingTip, 'feather', true), [s * 0.16 * S, 0, -0.02 * S], [0.2 * S, 0.035 * S, 0.13 * S], hand);
-    for (let k = 0; k < 6; k++) {
-      const len = (0.26 + k * 0.025) * S;
-      const f = new THREE.Group();
-      f.position.set(s * (0.08 + 0.055 * k) * S, -0.005 * S, -0.04 * S);
-      f.rotation.y = s * (0.55 - k * 0.16) + Math.PI * (s > 0 ? 0 : 0);
-      hand.add(f);
-      part(G.sph, mT, [s * len * 0.15, 0, -len * 0.5], [0.045 * S, 0.01 * S, len * 0.55], f);
+    part(G.body, handCover, [s * 0.16 * S, 0, -0.02 * S], [0.2 * S, 0.035 * S, 0.13 * S], hand);
+    if (plumage) {
+      shoulder.add(plumage.inner(s, S));
+      hand.add(plumage.outer(s, S));
+    } else {
+      for (let k = 0; k < 5; k++) part(G.sph, mW, [s * (0.1 + 0.1 * k) * S, -0.01 * S, -0.26 * S], [0.055 * S, 0.012 * S, 0.22 * S], shoulder, [0, s * 0.1, 0]);
+      for (let k = 0; k < 6; k++) {
+        const len = (0.26 + k * 0.025) * S;
+        const f = new THREE.Group();
+        f.position.set(s * (0.08 + 0.055 * k) * S, -0.005 * S, -0.04 * S);
+        f.rotation.y = s * (0.55 - k * 0.16);
+        hand.add(f);
+        part(G.sph, mT, [s * len * 0.15, 0, -len * 0.5], [0.045 * S, 0.01 * S, len * 0.55], f);
+      }
     }
     wings.push({ shoulder, hand, side: s });
   }
@@ -489,7 +505,8 @@ function bird(o) {
     const f = new THREE.Group();
     f.rotation.y = k * 0.07;
     tail.add(f);
-    part(G.sph, mTail, [0, 0, -o.tailLen * 0.5 * S], [0.05 * S, 0.012 * S, o.tailLen * 0.55 * S], f);
+    if (plumage) f.add(plumage.tail(k, S));
+    else part(G.sph, mTail, [0, 0, -o.tailLen * 0.5 * S], [0.05 * S, 0.012 * S, o.tailLen * 0.55 * S], f);
     f.userData.k = k;
     tailFeathers.push(f);
   }
@@ -505,7 +522,7 @@ function bird(o) {
     limb([0, -0.22 * S, 0.02 * S], [0, -0.235 * S, -0.06 * S], 0.012 * S, 0.008 * S, fm, g);
     legs.push(g);
   }
-  return { kind: 'bird', root, body, torso, head, wings, tail, tailFeathers, legs, phase: Math.random() * 6, idle: Math.random() * 6 };
+  return { kind: 'bird', root, body, torso, head, wings, tail, tailFeathers, legs, sweepFold: !!plumage, phase: Math.random() * 6, idle: Math.random() * 6 };
 }
 
 // ======================================================================
@@ -752,9 +769,9 @@ export function animate(m, st) {
         w.shoulder.rotation.z = s * Math.sin(m.phase) * amp + (st.diving ? -s * 0.7 : glide ? s * 0.08 : 0);
         w.hand.rotation.z = s * Math.sin(m.phase - 0.7) * amp * 0.6 + (st.diving ? -s * 0.4 : 0);
       } else {
-        w.shoulder.rotation.y = approach(w.shoulder.rotation.y, -s * 1.3, dt * 8);
-        w.hand.rotation.y = approach(w.hand.rotation.y, s * 2.6, dt * 8);
-        w.shoulder.rotation.z = approach(w.shoulder.rotation.z, -s * 0.12, dt * 8);
+        w.shoulder.rotation.y = approach(w.shoulder.rotation.y, s * (m.sweepFold ? 1.25 : -1.3), dt * 8);
+        w.hand.rotation.y = approach(w.hand.rotation.y, s * (m.sweepFold ? 0.62 : 2.6), dt * 8);
+        w.shoulder.rotation.z = approach(w.shoulder.rotation.z, -s * (m.sweepFold ? 0.22 : 0.12), dt * 8);
         w.hand.rotation.z = approach(w.hand.rotation.z, 0, dt * 8);
       }
     }
