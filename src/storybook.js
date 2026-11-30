@@ -68,6 +68,38 @@ export function plantTrailFlowers(root, heightAt) {
   root.add(blooms, centers, stems);
 }
 
+export function plantTrailVerge(root, heightAt, smallScreen) {
+  const rnd = mulberry32(6205);
+  const stonesPerLeg = smallScreen ? 33 : 55;
+  const stones = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1),
+    new THREE.MeshStandardMaterial({ roughness: 0.95 }), stonesPerLeg * segments.length);
+  const colors = [0xb49c77, 0xdbc7a1, 0xa2947e, 0xc39e73].map((hex) => new THREE.Color(hex));
+  const pose = new THREE.Object3D();
+  let count = 0;
+  for (const segment of segments) {
+    const { x: startX, z: startZ, ux, uz, length } = segment;
+    for (let i = 0; i < stonesPerLeg; i++) {
+      const cluster = Math.floor(i / 5);
+      const along = THREE.MathUtils.clamp((cluster + 0.5) * length / Math.ceil(stonesPerLeg / 5) + (rnd() - 0.5) * 1.85, 0, length);
+      const edge = (1.43 + rnd() * 1.32) * (cluster % 2 ? -1 : 1);
+      const x = startX + ux * along - uz * edge;
+      const z = startZ + uz * along + ux * edge;
+      const y = heightAt(x, z);
+      if (y < 1.2 || farmTrailDistance(x, z) < 1.25) continue;
+      const size = 0.055 + rnd() ** 2 * 0.145;
+      pose.position.set(x, y + size * 0.15, z);
+      pose.rotation.set(rnd() * 0.65, rnd() * Math.PI * 2, rnd() * 0.65);
+      pose.scale.set(size, size * 0.54, size * (0.72 + rnd() * 0.39));
+      pose.updateMatrix();
+      stones.setMatrixAt(count, pose.matrix);
+      stones.setColorAt(count++, colors[i % colors.length]);
+    }
+  }
+  stones.count = count;
+  stones.receiveShadow = true;
+  root.add(stones);
+}
+
 export function lakeRibbonGeometry() {
   const ribbon = new THREE.PlaneGeometry(0.32, 1, 1, 8).translate(0, 0.5, 0);
   const positions = ribbon.attributes.position;
@@ -130,13 +162,19 @@ export function storybookWater(material, clock, sunDirection) {
 
 // Sunlit patches on the meadow and moving caustics in the existing terrain pass.
 export function storybookGroundLight(material, clock) {
+  const roadLegs = segments.map(({ x, z, ux, uz }) => new THREE.Vector4(x, z, ux, uz));
+  const roadLengths = segments.map(({ length }) => length);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.storyTime = clock;
+    shader.uniforms.roadLegs = { value: roadLegs };
+    shader.uniforms.roadLengths = { value: roadLengths };
     shader.vertexShader = `varying vec3 vStoryGround;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       vStoryGround = position;
     `);
     shader.fragmentShader = `uniform float storyTime;
+      uniform vec4 roadLegs[${segments.length}];
+      uniform float roadLengths[${segments.length}];
       varying vec3 vStoryGround;
       ${shader.fragmentShader}`.replace('#include <emissivemap_fragment>', `
       #include <emissivemap_fragment>
@@ -147,6 +185,24 @@ export function storybookGroundLight(material, clock) {
         float lightWash = smoothstep(0.05, 1.25, sweep) * smoothstep(1.2, 3.6, vStoryGround.y);
         diffuseColor.rgb *= mix(vec3(0.90, 0.97, 1.04), vec3(1.13, 1.06, 0.94), lightWash);
         totalEmissiveRadiance += vec3(0.033, 0.028, 0.009) * lightWash;
+        if (meadow.x > -4.0 && meadow.x < 82.0 && meadow.y > -52.0 && meadow.y < 9.0) {
+          float verge = 100.0;
+          for (int i = 0; i < ${segments.length}; i++) {
+            vec2 leg = meadow - roadLegs[i].xy;
+            vec2 forward = roadLegs[i].zw;
+            float along = clamp(dot(leg, forward), 0.0, roadLengths[i]);
+            verge = min(verge, length(leg - forward * along));
+          }
+          float brokenEdge = sin(dot(meadow, vec2(2.7, -2.0))) * 0.12
+                           + sin(dot(meadow, vec2(0.48, 1.2))) * 0.23;
+          float dirt = 1.0 - smoothstep(1.38, 2.29, verge + brokenEdge);
+          float rut = 1.0 - smoothstep(0.11, 0.34, abs(verge - 0.88 + brokenEdge * 0.30));
+          vec3 sandyTracks = mix(vec3(0.53, 0.34, 0.16), vec3(0.68, 0.47, 0.25), rut);
+          #ifdef USE_MAP
+            sandyTracks *= 0.60 + 0.85 * sampledDiffuseColor.r;
+          #endif
+          diffuseColor.rgb = mix(diffuseColor.rgb, sandyTracks, dirt * 0.78);
+        }
       } else if (vStoryGround.y < 0.6) {
         vec2 storyUV = vStoryGround.xz * 1.45;
         float storyA = sin(storyUV.x + sin(storyUV.y * 0.79 - storyTime * 0.85) * 1.25 + storyTime * 0.32);

@@ -5,7 +5,8 @@ import { makeNoise, mulberry32 } from './noise.js';
 import { BIOMES } from './biomes.js';
 import { buildFarm, buildLandmark } from './props.js';
 import { buildDecor } from './decor.js';
-import { farmTrailDistance, lakeRibbonGeometry, plantTrailFlowers, storybookGroundLight, storybookWater } from './storybook.js';
+import { farmTrailDistance, lakeRibbonGeometry, plantTrailFlowers, plantTrailVerge, storybookGroundLight, storybookWater } from './storybook.js';
+import { createMeadowPaint, createPlainsTrunk, paintCanopy, plantOakDetails } from './painted-plains.js';
 
 export const WORLD_SIZE = 500;
 export const WORLD_R = 232; // players and animals stay inside this radius
@@ -156,10 +157,10 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   }
   tg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   // fine grass texture on the ground so it reads as a lawn from close up
-  const detail = (() => {
+  const detail = storybook ? createMeadowPaint() : (() => {
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const x = c.getContext('2d');
-    x.fillStyle = B.id === 'grassland' ? '#ededed' : '#d8d8d8'; x.fillRect(0, 0, 256, 256);
+    x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, 256, 256);
     if (B.id === 'snow') {
       // soft snow with sparkles
       for (let i = 0; i < 4000; i++) { const v = 215 + Math.random() * 40; x.fillStyle = `rgb(${v},${v},${v + 5})`; x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
@@ -175,10 +176,10 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
       for (let i = 0; i < 70; i++) { let px = Math.random() * 256, py = Math.random() * 256; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 4; k++) { px += (Math.random() - 0.5) * 30; py += (Math.random() - 0.5) * 30; x.lineTo(px, py); } x.stroke(); }
       for (let i = 0; i < 5000; i++) { const v = 180 + Math.random() * 70; x.strokeStyle = `rgba(${v},${v},${v - 20},0.5)`; const px = Math.random() * 256, py = Math.random() * 256; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (Math.random() - 0.5) * 4, py - 3 - Math.random() * 4); x.stroke(); }
     } else {
-      // lawn (plains) or moss and leaf litter (jungle)
+      // moss and leaf litter
       const n = B.id === 'rainforest' ? 6000 : 9000;
       for (let i = 0; i < n; i++) {
-        const v = B.id === 'grassland' ? 194 + Math.random() * 56 : 170 + Math.random() * 85;
+        const v = 170 + Math.random() * 85;
         x.strokeStyle = `rgba(${v},${v},${v},0.55)`;
         x.lineWidth = 1;
         const px = Math.random() * 256, py = Math.random() * 256, a = -Math.PI / 2 + (Math.random() - 0.5) * 0.9, l = 2 + Math.random() * 5;
@@ -193,6 +194,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
     t.anisotropy = 8;
     return t;
   })();
+  if (storybook) detail.repeat.set(70, 70);
   const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: detail }));
   const storyClock = { value: 0 };
   if (storybook) storybookGroundLight(terrain.material, storyClock);
@@ -211,8 +213,10 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   const waterBase = storybook ? null : Float32Array.from(wg.attributes.position.array);
 
   // ---------- shared shapes
-  const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 8).translate(0, 0.5, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: B.id === 'snow' ? 0x4a3a30 : 0x5b4030, roughness: 1 });
+  const { geometry: trunkGeo, material: trunkMat } = storybook ? createPlainsTrunk() : {
+    geometry: new THREE.CylinderGeometry(0.7, 1, 1, 8).translate(0, 0.5, 0),
+    material: new THREE.MeshStandardMaterial({ color: B.id === 'snow' ? 0x4a3a30 : 0x5b4030, roughness: 1 }),
+  };
   let blobGeo = new THREE.IcosahedronGeometry(1, storybook ? (smallScreen ? 2 : 3) : (smallScreen ? 3 : 4));
   blobGeo.deleteAttribute('normal'); blobGeo.deleteAttribute('uv');
   blobGeo = mergeVertices(blobGeo);
@@ -236,6 +240,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
   const blobMat = storybook ? leafMat.clone() : leafMat;
   blobMat.vertexColors = storybook;
+  if (storybook) paintCanopy(blobMat);
   const coneGeo = new THREE.ConeGeometry(1, 1, 9).translate(0, 0.5, 0);
   const leafColor = new THREE.Color();
   const leaf = (l = 0.24) => leafColor.setHSL(B.leafHue[0] + rnd() * B.leafHue[1], 0.45 + rnd() * 0.15, l + rnd() * 0.1);
@@ -257,6 +262,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   const cones = new THREE.InstancedMesh(coneGeo, leafMat, max * 3);
   const snowCaps = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.8 }), max * 3);
   let ti = 0, bi = 0, ci = 0, si = 0;
+  const oaks = [];
   const addTrunk = (x, y, z, rad, height) => {
     dummy.position.set(x, y - 0.3, z);
     dummy.rotation.set(0, rnd() * 6, 0);
@@ -316,6 +322,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
       const n = 3 + Math.floor(rnd() * 2);
       for (let k = 0; k < n; k++) {
         const s = 1.5 + rnd() * 1.1;
+        if (storybook && k === 0) oaks.push({ ...t, height, rad, crown: s });
         const a = rnd() * 6.28, d = k === 0 ? 0 : 1 + rnd() * 0.6;
         addBlob(t.x + Math.cos(a) * d, t.h + height + (k === 0 ? 0.8 : rnd() * 0.8), t.z + Math.sin(a) * d, s, s * 0.85, s, 0.24);
       }
@@ -383,6 +390,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   }
   trunks.count = ti; blobs.count = bi; cones.count = ci; snowCaps.count = si;
   [trunks, blobs, cones, snowCaps].forEach((m) => { m.castShadow = true; m.receiveShadow = true; root.add(m); });
+  if (storybook) plantOakDetails(root, oaks, trunkMat, leafMat, smallScreen);
 
   // ---------- berry bushes (plant food for birds)
   const bushSpots = [];
@@ -530,7 +538,10 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
 
   // ---------- this world's own scenery
   const decor = buildDecor(root, B, heightAt, rnd, trees, isReserved);
-  if (storybook) plantTrailFlowers(root, heightAt);
+  if (storybook) {
+    plantTrailFlowers(root, heightAt);
+    plantTrailVerge(root, heightAt, smallScreen);
+  }
 
   // ---------- weather (snow flakes or rain drops around the camera)
   let weather = null;
