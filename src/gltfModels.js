@@ -21,6 +21,7 @@ export const GLTF_MAP = {
 
 const cache = {};
 const base = import.meta.env.BASE_URL || './';
+const CHESTNUT_PALETTE = { Main: 0xb86631, Main_Dark: 0x864725, Main_Light: 0xd89356, Hair: 0x62341e, Muzzle: 0xd7a474 };
 
 export async function loadModels() {
   const loader = new GLTFLoader();
@@ -63,6 +64,12 @@ export function buildGltf(sp) {
       for (const m of [].concat(o.material)) {
         if (tint && m.color) m.color.lerp(tint, cfg.tint[1]);
         m.roughness = Math.max(m.roughness ?? 0.8, 0.7);
+        if (sp === 'horse') {
+          const paint = CHESTNUT_PALETTE[m.name];
+          if (paint !== undefined) m.color.setHex(paint);
+          m.metalness = 0;
+          m.roughness = m.name.startsWith('Eye') ? 0.32 : 0.82;
+        }
       }
       o.castShadow = true;
       o.frustumCulled = false; // skinned meshes can be culled wrongly while animating

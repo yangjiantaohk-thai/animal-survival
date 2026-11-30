@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './noise.js';
+import { farmTrailDistance } from './storybook.js';
 
 const CHUNK = 16;
 
@@ -67,6 +68,7 @@ export function createGrass(scene, heightAt, groundColorAt, biome) {
       const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK;
       const h = heightAt(x, z);
       if (h < 0.8 || h > Math.min(KIND === 'alpine' ? 45 : 30, biome.palette.snowLine)) continue;
+      if (biome.id === 'grassland' && farmTrailDistance(x, z) < 1.8) continue;
       dummy.position.set(x, h - 0.03, z);
       dummy.rotation.set(0, rnd() * 6.28, 0);
       const grazed = pen && Math.abs(x - pen.x) < pen.w / 2 && Math.abs(z - pen.z) < pen.d / 2;

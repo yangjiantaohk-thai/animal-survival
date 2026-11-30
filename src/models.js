@@ -448,17 +448,22 @@ function bird(o) {
   part(G.cone, beak, [0, -0.06 * S, (0.17 + 0.05 * bk) * S], [0.055 * S * Math.sqrt(bk), 0.13 * S * bk, 0.05 * S], head, [Math.PI / 2 + 0.05, 0, 0]);
   if (o.hooked) part(G.sph, beak, [0, -0.06 * S, (0.2 + 0.1 * bk) * S], [0.06 * S, 0.09 * S, 0.07 * S], head);
   if (o.eyePatch) for (const s of [-1, 1]) part(G.sph, plain(o.eyePatch, 0.6), [s * 0.14 * S, 0.04 * S, 0.08 * S], [0.07 * S, 0.08 * S, 0.06 * S], head);
-  eyePair(head, 0.155 * S, 0.05 * S, 0.08 * S, 0.042 * S, o.iris ?? 0x1a1208, o.iris ? 0x050505 : null, 1.2);
+  eyePair(head, 0.155 * S, 0.05 * S, 0.08 * S, (o.storybook ? 0.058 : 0.042) * S, o.iris ?? 0x1a1208, o.iris ? 0x050505 : null, 1.2);
+  if (o.storybook) {
+    const shine = new THREE.MeshBasicMaterial({ color: 0xfff8e2 });
+    for (const s of [-1, 1]) part(G.sph, shine, [s * 0.196 * S, 0.072 * S, 0.113 * S], [0.011 * S, 0.013 * S, 0.011 * S], head);
+  }
 
   // wings: shoulder (arm) + hand, with secondary and primary feathers
   const mW = skin(o.wing, 'feather'), mT = skin(o.wingTip, 'feather');
+  const mBand = o.storybook ? skin(0xffce4d, 'feather') : mW;
   const wings = [];
   for (const s of [-1, 1]) {
     const shoulder = new THREE.Group();
     shoulder.position.set(s * 0.24 * S, 0.12 * S, 0.1 * S);
     torso.add(shoulder);
     part(G.body, skin(o.wing, 'feather', true), [s * 0.28 * S, 0, -0.05 * S], [0.32 * S, 0.05 * S, 0.2 * S], shoulder);
-    for (let k = 0; k < 5; k++) part(G.sph, mW, [s * (0.1 + 0.1 * k) * S, -0.01 * S, -0.26 * S], [0.055 * S, 0.012 * S, 0.22 * S], shoulder, [0, s * 0.1, 0]);
+    for (let k = 0; k < 5; k++) part(G.sph, mBand, [s * (0.1 + 0.1 * k) * S, -0.01 * S, -0.26 * S], [0.055 * S, 0.012 * S, 0.22 * S], shoulder, [0, s * 0.1, 0]);
     const hand = new THREE.Group();
     hand.position.set(s * 0.56 * S, 0, -0.02 * S);
     shoulder.add(hand);
@@ -556,6 +561,11 @@ function fish(o) {
     if (mammal) part(G.body, mB, [s * 0.16 * S, 0, -0.14 * S], [0.22 * S, 0.035 * S, 0.14 * S], tail, [0, s * -0.55, 0]);
     else part(G.sph, finMat, [0, s * 0.13 * S, -0.2 * S], [0.015 * S, o.fancy ? 0.3 * S : 0.2 * S, 0.27 * S], tail, [s * 0.6, 0, 0]);
   }
+  if (o.storybook) {
+    const gold = finMat.clone();
+    gold.color.setHex(0xffe5a7);
+    for (const s of [-1, 1]) part(G.sph, gold, [s * 0.045 * S, s * 0.18 * S, -0.32 * S], [0.019 * S, 0.21 * S, 0.31 * S], tail, [s * 0.53, s * 0.1, 0]);
+  }
   return { kind: 'fish', root, body, head, rear, tail, pecs, phase: Math.random() * 6 };
 }
 
@@ -566,7 +576,7 @@ const Q = quadruped, Bd = bird, F = fish;
 export const SPECIES = {
   // ---------------- SKY
   parrot: { type: 'sky', diet: 'plant', hp: 60, atk: 9, speed: 3.2, flySpeed: 13, radius: 0.35, eye: 0.5, price: 0, emoji: '🦜', en: 'Parrot', zh: '鹦鹉', attack: 'peck',
-    build: () => Bd({ S: 1, body: 0xd62828, belly: 0xe8452f, head: 0xd62828, wing: 0x1d4ed8, wingTip: 0x16a34a, tail: 0x1d4ed8, tailLen: 1.1, beak: 0xf3ecd2, hooked: true, eyePatch: 0xf5f0e6, iris: 0xe8e0c0, feet: 0x5a5a5a }) },
+    build: () => Bd({ S: 1, body: 0xe6392c, belly: 0xf56334, head: 0xe6392c, face: 0xffe9c4, wing: 0xd84734, wingTip: 0x168fa2, tail: 0x197cbd, tailLen: 1.1, beak: 0x59453c, hooked: true, eyePatch: 0xf5f0e6, iris: 0x6e4328, feet: 0x5a5a5a, storybook: true }) },
   parrotNpc: { ai: 'flee', alias: 'parrot', type: 'sky', diet: 'plant', hp: 30, atk: 0, speed: 9, radius: 0.35, coins: 10, xp: 18, en: 'Parrot', zh: '鹦鹉',
     build: () => Bd({ S: 1, body: 0x2fa84f, belly: 0x9be15d, head: 0xf1c40f, wing: 0x1d4ed8, wingTip: 0xd62828, tail: 0x2fa84f, tailLen: 1.1, beak: 0x333333, hooked: true }) },
   toucan: { type: 'sky', diet: 'plant', ai: 'flee', hp: 65, atk: 10, speed: 3.2, flySpeed: 13.5, radius: 0.4, eye: 0.55, price: 150, coins: 12, xp: 22, emoji: '🐦', en: 'Toucan', zh: '巨嘴鸟', attack: 'peck',
@@ -644,7 +654,7 @@ export const SPECIES = {
 
   // ---------------- WATER
   goldfish: { type: 'water', diet: 'plant', hp: 50, atk: 7, speed: 6, dash: 15, radius: 0.35, eye: 0.3, price: 0, emoji: '🐠', en: 'Goldfish', zh: '金鱼', attack: 'bite', landTime: 9,
-    build: () => F({ S: 0.8, len: 1, body: 0xf58220, belly: 0xffb15c, fin: 0xffc078, fancy: true }) },
+    build: () => F({ S: 0.8, len: 1, body: 0xf78a24, belly: 0xffcc78, fin: 0xffaf5a, fancy: true, storybook: true }) },
   minnow: { type: 'water', diet: 'plant', ai: 'flee', hp: 25, atk: 4, speed: 6, dash: 14, radius: 0.25, eye: 0.25, price: 30, coins: 4, xp: 10, emoji: '🐟', en: 'Minnow', zh: '小鲦鱼', attack: 'bite', landTime: 6,
     build: () => F({ S: 0.45, len: 1.2, body: 0x9fb3c0, belly: 0xe6eef2, fin: 0xc8d6e0 }) },
   salmon: { type: 'water', diet: 'meat', ai: 'flee', hp: 70, atk: 9, speed: 7, dash: 17, radius: 0.45, eye: 0.35, price: 100, coins: 8, xp: 16, emoji: '🐟', en: 'Salmon', zh: '三文鱼', attack: 'bite', landTime: 8,

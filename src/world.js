@@ -5,6 +5,7 @@ import { makeNoise, mulberry32 } from './noise.js';
 import { BIOMES } from './biomes.js';
 import { buildFarm, buildLandmark } from './props.js';
 import { buildDecor } from './decor.js';
+import { farmTrailDistance, lakeRibbonGeometry, plantTrailFlowers, storybookLakeBed, storybookWater } from './storybook.js';
 
 export const WORLD_SIZE = 500;
 export const WORLD_R = 232; // players and animals stay inside this radius
@@ -63,6 +64,7 @@ export function heightAt(x, z) {
 export const isWater = (x, z) => heightAt(x, z) < -0.4;
 
 const _c1 = new THREE.Color(), _c2 = new THREE.Color();
+const trailColor = new THREE.Color(0xc59b60);
 function groundColor(x, z, h, ny, out) {
   const P = B.palette;
   const n = N.fbm(x * 0.03 + 9, z * 0.03, 3);
@@ -77,6 +79,10 @@ function groundColor(x, z, h, ny, out) {
   if (ny < 0.8 && h > 1) out.lerp(_c1.setRGB(...P.rock), smooth((0.8 - ny) * 4));
   if (h > 28 && P.snowLine > 28) out.lerp(_c1.setRGB(...P.rock), smooth((h - 28) / 10) * 0.7);
   if (h > P.snowLine && ny > 0.6) out.lerp(_c2.setRGB(0.95, 0.96, 0.98), smooth((h - P.snowLine) / 8));
+  if (B.id === 'grassland' && h > 1.2) {
+    const edge = farmTrailDistance(x, z) + n * 1.8;
+    out.lerp(trailColor, (1 - smooth((edge - 1.1) / 1.6)) * 0.88);
+  }
   return out;
 }
 
@@ -102,7 +108,7 @@ function findSpot(px, pz, test) {
   return { x: px, z: pz };
 }
 
-export function buildWorld(scene) {
+export function buildWorld(scene, { smallScreen = false } = {}) {
   const rnd = mulberry32(B.seed * 13 + 5);
   const root = new THREE.Group();
   scene.add(root);
@@ -141,7 +147,7 @@ export function buildWorld(scene) {
   const detail = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const x = c.getContext('2d');
-    x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, 256, 256);
+    x.fillStyle = B.id === 'grassland' ? '#ededed' : '#d8d8d8'; x.fillRect(0, 0, 256, 256);
     if (B.id === 'snow') {
       // soft snow with sparkles
       for (let i = 0; i < 4000; i++) { const v = 215 + Math.random() * 40; x.fillStyle = `rgb(${v},${v},${v + 5})`; x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
@@ -160,7 +166,7 @@ export function buildWorld(scene) {
       // lawn (plains) or moss and leaf litter (jungle)
       const n = B.id === 'rainforest' ? 6000 : 9000;
       for (let i = 0; i < n; i++) {
-        const v = 170 + Math.random() * 85;
+        const v = B.id === 'grassland' ? 194 + Math.random() * 56 : 170 + Math.random() * 85;
         x.strokeStyle = `rgba(${v},${v},${v},0.55)`;
         x.lineWidth = 1;
         const px = Math.random() * 256, py = Math.random() * 256, a = -Math.PI / 2 + (Math.random() - 0.5) * 0.9, l = 2 + Math.random() * 5;
@@ -176,6 +182,9 @@ export function buildWorld(scene) {
     return t;
   })();
   const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: detail }));
+  const storyClock = { value: 0 };
+  const storybook = B.id === 'grassland';
+  if (storybook) storybookLakeBed(terrain.material, storyClock);
   terrain.receiveShadow = true;
   root.add(terrain);
 
@@ -185,14 +194,15 @@ export function buildWorld(scene) {
   const waterMesh = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({
     color: B.water, transparent: true, opacity: 0.74, roughness: 0.12, metalness: 0.15, side: THREE.DoubleSide,
   }));
+  if (storybook) storybookWater(waterMesh.material, storyClock, B.sky.sunDir);
   waterMesh.renderOrder = 1;
   root.add(waterMesh);
-  const waterBase = Float32Array.from(wg.attributes.position.array);
+  const waterBase = storybook ? null : Float32Array.from(wg.attributes.position.array);
 
   // ---------- shared shapes
   const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 8).translate(0, 0.5, 0);
   const trunkMat = new THREE.MeshStandardMaterial({ color: B.id === 'snow' ? 0x4a3a30 : 0x5b4030, roughness: 1 });
-  let blobGeo = new THREE.IcosahedronGeometry(1, 4);
+  let blobGeo = new THREE.IcosahedronGeometry(1, smallScreen ? 3 : 4);
   blobGeo.deleteAttribute('normal'); blobGeo.deleteAttribute('uv');
   blobGeo = mergeVertices(blobGeo);
   {
@@ -403,8 +413,9 @@ export function buildWorld(scene) {
     const x = water.x + Math.cos(a) * d, z = water.z + Math.sin(a) * d;
     weedSpots.push({ x, z, h: heightAt(x, z) });
   }
-  const weedMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.12, 1, 5).translate(0, 0.5, 0),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), weedSpots.length * 4);
+  const weedGeo = storybook ? lakeRibbonGeometry() : new THREE.ConeGeometry(0.12, 1, 5).translate(0, 0.5, 0);
+  const weedMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: storybook ? THREE.DoubleSide : THREE.FrontSide });
+  const weedMesh = new THREE.InstancedMesh(weedGeo, weedMaterial, weedSpots.length * 4);
   let wi = 0;
   for (const s of weedSpots) {
     for (let k = 0; k < 4; k++) {
@@ -498,6 +509,7 @@ export function buildWorld(scene) {
 
   // ---------- this world's own scenery
   const decor = buildDecor(root, B, heightAt, rnd, trees, isReserved);
+  if (storybook) plantTrailFlowers(root, heightAt);
 
   // ---------- weather (snow flakes or rain drops around the camera)
   let weather = null;
@@ -520,12 +532,15 @@ export function buildWorld(scene) {
     farm?.update(time);
     decor.update(dt, time);
     landmark?.update(time);
-    const p = wg.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = waterBase[i * 3], z = waterBase[i * 3 + 2];
-      p.setY(i, Math.sin(x * 0.15 + time * 1.3) * 0.06 + Math.cos(z * 0.18 + time * 1.1) * 0.06);
+    if (storybook) storyClock.value = time;
+    else {
+      const p = wg.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = waterBase[i * 3], z = waterBase[i * 3 + 2];
+        p.setY(i, Math.sin(x * 0.15 + time * 1.3) * 0.06 + Math.cos(z * 0.18 + time * 1.1) * 0.06);
+      }
+      p.needsUpdate = true;
     }
-    p.needsUpdate = true;
     if (weather) {
       const a = weather.geometry.attributes.position;
       const fall = B.weather === 'snow' ? 2.2 : 22;

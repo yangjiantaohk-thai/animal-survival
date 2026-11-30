@@ -75,7 +75,8 @@ save.lastBiome = B.id;
 // ================= renderer / scene =================
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const smallScreen = Math.min(innerWidth, innerHeight) < 500;
+renderer.setPixelRatio(Math.min(devicePixelRatio, smallScreen ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -83,7 +84,7 @@ renderer.toneMappingExposure = B.sky.exposure;
 
 const scene = new THREE.Scene();
 const SKY_FOG = new THREE.Color(B.sky.fog);
-const WATER_FOG = new THREE.Color(0x1f5f6e);
+const WATER_FOG = new THREE.Color(B.id === 'grassland' ? 0x347f8c : 0x1f5f6e);
 scene.fog = new THREE.Fog(SKY_FOG.clone(), B.sky.fogNear, B.sky.fogFar);
 scene.background = SKY_FOG.clone();
 
@@ -92,7 +93,7 @@ scene.add(new THREE.HemisphereLight(B.sky.hemiSky, B.sky.hemiGround, B.sky.hemiI
 const sunDir = new THREE.Vector3(...B.sky.sunDir).normalize();
 const sun = new THREE.DirectionalLight(B.sky.sun, B.sky.sunI);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.setScalar(smallScreen ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 320 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
@@ -116,7 +117,7 @@ const sky = new THREE.Mesh(
 );
 scene.add(sky);
 
-const world = buildWorld(scene);
+const world = buildWorld(scene, { smallScreen });
 const ambient = createAmbient(scene, heightAt, B.id);
 const grass = createGrass(scene, heightAt, groundColorAt, { ...B, pen: world.farm?.pen });
 save.treasures ||= {};
@@ -1036,12 +1037,15 @@ function updateCamera(dt) {
   } else {
     const s = P.s;
     camTarget.set(P.x, P.y + (s.eye + 0.4) * P.scale, P.z);
-    const dist = (2.8 + (2.6 + s.radius * 3.5) * P.scale + (P.flying ? 3 : 0)) * camZoom;
+    const framing = B.id !== 'grassland' ? 1 : P.sp === 'goldfish' ? 0.75 : P.sp === 'parrot' ? 0.82 : 1;
+    const dist = (2.8 + (2.6 + s.radius * 3.5) * P.scale + (P.flying ? 3 : 0)) * camZoom * framing;
     const cp = Math.cos(camPitch);
     const cx = P.x - Math.sin(camYaw) * cp * dist;
     const cz = P.z - Math.cos(camYaw) * cp * dist;
     let cy = camTarget.y + Math.sin(camPitch) * dist;
-    cy = Math.max(cy, heightAt(cx, cz) + 0.5);
+    const cameraGround = heightAt(cx, cz);
+    if (P.sp === 'goldfish' && framing < 1 && P.y < -1 && cameraGround < -1) cy = Math.min(cy, -0.18);
+    cy = Math.max(cy, cameraGround + 0.5);
     _v.set(cx, cy, cz);
     camera.position.lerp(_v, 1 - Math.exp(-10 * dt));
     if (shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
