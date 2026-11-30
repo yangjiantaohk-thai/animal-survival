@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 
 export const COLORS = [null, 0xffffff, 0x222222, 0x8b5a2b, 0xd2691e, 0xf2c14e, 0xe63946, 0xff8fab, 0x7b2cbf, 0x3a86ff, 0x2a9d8f, 0x70c050];
-export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses', 'farmCap'];
-export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️', farmCap: '🤠' };
+export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses', 'farmCap', 'flightGoggles'];
+export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️', farmCap: '🤠', flightGoggles: '🥽' };
 
 const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, ...extra });
 
@@ -72,15 +72,22 @@ function makeAccessory(id) {
     tail.position.set(0.25, -0.3, 0.35);
     g.add(ring, tail);
     g.userData.neck = true;
-  } else if (id === 'glasses') {
-    const c = mat(0x111111, { roughness: 0.1, metalness: 0.4 });
+  } else if (id === 'glasses' || id === 'flightGoggles') {
+    const goggles = id === 'flightGoggles';
+    const c = mat(goggles ? 0x32679c : 0x111111, { roughness: 0.1, metalness: 0.4 });
+    const frame = goggles ? mat(0xf2c14e) : c;
     for (const s of [-1, 1]) {
       const l = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 16), c);
       l.rotation.x = Math.PI / 2;
       l.position.set(s * 0.2, 0, 0.42);
       g.add(l);
+      if (goggles) {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.038, 8, 16), frame);
+        rim.position.copy(l.position);
+        g.add(rim);
+      }
     }
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.03), c);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.03), frame);
     bridge.position.z = 0.42;
     g.add(bridge);
     g.userData.face = true;

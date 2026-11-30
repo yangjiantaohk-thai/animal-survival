@@ -11,6 +11,7 @@ import { createGrass } from './grass.js';
 import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './custom.js';
 import { newQuest, questText, createTreasures } from './quests.js';
 import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS } from './farm-ride.js';
+import { createFlightCourse, FLIGHT_RINGS, FLIGHT_RING_RADIUS, FLIGHT_START } from './flight-course.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople, play as playHuman } from './people.js';
 import { initAudio, sfx, call, updateAmbience, toggleMute, isMuted } from './sound.js';
@@ -637,9 +638,10 @@ function startGame(sp) {
   if (room && P.s.type !== 'water') { P.x += rand(-5, 5); P.z += rand(-3, 3); P.y = heightAt(P.x, P.z); } // friends don't spawn inside each other
   P.maxHp = Math.round(P.s.hp * levelMult());
   P.hp = P.maxHp; P.hunger = 85; P.thirst = 85; P.stamina = 100;
-  farmRide.reset();
-  farmRidePaused = false;
-  const firstTarget = farmRideActive() && !farmRideProgress.complete ? farmRide.target : null;
+  adventure = world.farm ? adventures[sp] ?? null : null;
+  adventure?.course.reset();
+  adventurePaused = false;
+  const firstTarget = adventureActive() ? adventure.course.target : null;
   if (firstTarget) P.yaw = Math.atan2(firstTarget.x - P.x, firstTarget.z - P.z);
   camYaw = P.yaw;
   for (const n of npcs) {
@@ -662,8 +664,8 @@ function startGame(sp) {
   if (save.riders?.[sp]) setRider(true);
   if (newDayLives) { newDayLives = false; setTimeout(() => toast(t('newDay'), 'level'), 800); }
   hideTutorial();
-  syncFarmRideTutorial();
-  renderFarmRide();
+  syncAdventureTutorial();
+  renderAdventure();
   renderPowers();
   renderQuests();
   updateHud(true);
@@ -713,8 +715,8 @@ function addXp(x) {
 function die() {
   if (!P.alive) return;
   P.alive = false;
-  farmRide.reset();
-  renderFarmRide();
+  adventure?.course.reset();
+  renderAdventure();
   P.flying = false; P.dive = null;
   if (P.rideSp) dismount();
   sfx('die');
@@ -743,7 +745,7 @@ function respawn() {
   for (const n of npcs) n.provoked = 0;
   mode = 'play';
   showScreen(null);
-  renderFarmRide();
+  renderAdventure();
   updateHud(true);
 }
 
@@ -877,7 +879,7 @@ function updatePlayer(dt) {
   }
   if (s.type === 'sky' && P.flying) {
     speed = s.flySpeed;
-    P.stamina -= 3.2 * dt;
+    P.stamina -= (guidedFirstAdventure() ? 1.2 : 3.2) * dt;
     usingStamina = true;
     if (P.stamina <= 0) { P.stamina = 0; P.flying = false; toast(t('tooTired')); setupButtons(); }
   }
@@ -964,7 +966,7 @@ function updatePlayer(dt) {
   if (P.inWater !== wasInWater && s.type !== 'water') sfx('splash', 0.6);
 
   // survival
-  const survivalDt = farmRideActive() && !farmRideProgress.complete && !room ? dt * 0.25 : dt;
+  const survivalDt = guidedFirstAdventure() ? dt * 0.25 : dt;
   P.hunger -= survivalDt * 0.5;
   if (s.type === 'water') {
     if (P.inWater) P.thirst = Math.min(100, P.thirst + 25 * dt);
@@ -1136,10 +1138,12 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     const fx2 = (f.x - ox) * k, fz2 = (f.z - oz) * k;
     if (fx2 > 0 && fz2 > 0 && fx2 < size && fz2 < size) ctx.fillText(FOOD_ICON[f.kind][0], fx2, fz2);
   }
-  if (farmRideActive()) {
-    const target = farmRide.target;
+  if (adventureActive()) {
+    const { course, flight } = adventure;
+    const target = course.target;
     ctx.fillStyle = '#ffe082';
-    ctx.fillText(farmRide.stage === 'star' ? '⭐' : '🏁', clamp((target.x - ox) * k, 10, size - 10), clamp((target.z - oz) * k, 10, size - 10));
+    const icon = flight ? '⭕' : course.stage === 'star' ? '⭐' : '🏁';
+    ctx.fillText(icon, clamp((target.x - ox) * k, 10, size - 10), clamp((target.z - oz) * k, 10, size - 10));
   }
   for (const p of peers.values()) {
     if (p.away || !p.m) continue;
@@ -1217,7 +1221,7 @@ function updateHud(force) {
   $('btnAttack').textContent = P.s.type === 'sky' && P.flying ? t('dive') : P.s.type === 'land' && input.sprint ? t('charge') : P.dashT > 0 ? t('tailSlap') : t(P.s.attack);
 
   const H = homeOf();
-  const showCompass = !farmRideActive() && !a.homes[B.id] && (save.tutorialDone || tut.steps[tut.i] === 'home');
+  const showCompass = !adventureActive() && !a.homes[B.id] && (save.tutorialDone || tut.steps[tut.i] === 'home');
   $('compass').classList.toggle('hidden', !showCompass);
   homeBeacon.visible = showCompass;
   if (showCompass) {
@@ -1887,11 +1891,12 @@ function renderCustomize() {
   const ab = $('cuAcc');
   ab.innerHTML = '';
   for (const a of ACCESSORIES) {
-    if (a === 'farmCap' && (cuSp !== 'horse' || !farmRideProgress.complete)) continue;
+    const unlock = Object.values(adventures).find((entry) => entry.reward === a);
+    if (unlock && (unlock.species !== cuSp || !unlock.progress.complete)) continue;
     const b = document.createElement('button');
     b.className = `acc ${cu.acc === a ? 'on' : ''}`;
     b.textContent = ACC_ICON[a];
-    if (a === 'farmCap') b.setAttribute('aria-label', t('farmRideCap'));
+    if (unlock) b.setAttribute('aria-label', t(unlock.rewardLabel));
     b.addEventListener('click', () => { cu.acc = a; applyCustomNow(); });
     ab.appendChild(b);
   }
@@ -2027,10 +2032,21 @@ function updateTutorial(dt) {
   if (step === 'home' && animalSave(P.sp).homes[B.id]) tutEvent('home');
 }
 
-// ================= pony farm adventure =================
+// ================= starter adventures =================
 const farmRideProgress = (save.farmRide ||= {});
-const farmRide = createFarmRide(farmRideProgress);
-let farmRidePaused = false;
+const flightProgress = (save.parrotFlight ||= {});
+const adventures = {
+  horse: {
+    species: 'horse', copy: 'farmRide', progress: farmRideProgress, course: createFarmRide(farmRideProgress),
+    gates: FARM_CHECKPOINTS.length, reward: 'farmCap', rewardLabel: 'farmRideCap',
+  },
+  parrot: {
+    species: 'parrot', copy: 'flight', progress: flightProgress, course: createFlightCourse(flightProgress),
+    gates: FLIGHT_RINGS.length, reward: 'flightGoggles', rewardLabel: 'flightGoggles', flight: true,
+  },
+};
+let adventure = null;
+let adventurePaused = false;
 const farmRideMarker = new THREE.Group();
 const farmRideRing = new THREE.Mesh(
   new THREE.TorusGeometry(FARM_GATE_RADIUS, 0.12, 8, 40),
@@ -2042,90 +2058,121 @@ const farmRideStar = textSprite('⭐', '#84531e', '#fff', 4);
 const farmRideFlag = textSprite('🏁', '#32674a', '#fff', 4);
 farmRideMarker.add(farmRideStar, farmRideFlag);
 farmRideMarker.visible = false;
-if (world.farm) scene.add(farmRideMarker);
+const flightMarker = new THREE.Group();
+const flightRing = new THREE.Mesh(
+  new THREE.TorusGeometry(FLIGHT_RING_RADIUS, 0.24, 10, 48),
+  new THREE.MeshBasicMaterial({ color: 0xffd34d }),
+);
+const flightBeacon = new THREE.Mesh(
+  new THREE.OctahedronGeometry(1.2),
+  new THREE.MeshBasicMaterial({ color: 0xffd34d }),
+);
+flightMarker.add(flightRing, flightBeacon);
+flightMarker.visible = false;
+if (world.farm) scene.add(farmRideMarker, flightMarker);
 
-function farmRideAvailable() {
-  return !!world.farm && P.sp === 'horse';
+function adventureActive() {
+  return !!adventure?.course.target && P.alive && !adventurePaused;
 }
 
-function farmRideActive() {
-  return farmRideAvailable() && P.alive && !farmRidePaused && !!farmRide.target;
+function guidedFirstAdventure() {
+  return adventureActive() && !adventure.progress.complete && !room;
 }
 
-function syncFarmRideTutorial() {
+function syncAdventureTutorial() {
   const tutorial = $('tutorial');
-  const guideActive = farmRideActive();
+  const guideActive = adventureActive();
   if (!guideActive && !save.tutorialDone && !tut.steps.length) startTutorial();
   tutorial.classList.toggle('hidden', guideActive || save.tutorialDone);
 }
 
-function renderFarmRide() {
-  const available = farmRideAvailable() && P.alive;
-  const active = farmRideActive();
+function renderAdventure() {
+  const available = !!adventure && P.alive;
+  const active = adventureActive();
   $('farmRide').classList.toggle('hidden', !available);
   $('quests').classList.toggle('farm-active', active);
-  farmRideMarker.visible = active;
+  farmRideMarker.visible = active && !adventure.flight;
+  flightMarker.visible = active && adventure.flight;
   if (!available) return;
-  const stage = farmRide.stage;
-  const label = farmRidePaused ? 'farmRidePaused' : {
-    star: 'farmRideStar', course: 'farmRideGate', ready: 'farmRideReady', done: 'farmRideDone',
+  const { course, copy, gates, progress } = adventure;
+  const stage = course.stage;
+  const label = adventurePaused ? 'Paused' : {
+    star: 'Star', course: 'Gate', ready: 'Ready', done: 'Done',
   }[stage];
-  $('farmRideStep').textContent = t(label, { i: farmRide.gate, n: FARM_CHECKPOINTS.length });
-  $('farmRideAction').textContent = t(active ? 'farmRideFree' : stage === 'done' ? 'farmRideReplay' : 'farmRideResume');
+  $('adventureTitle').textContent = t(`${copy}Title`);
+  $('farmRideStep').textContent = t(`${copy}${label}`, { i: course.gate, n: gates });
+  $('farmRideAction').textContent = t(active ? 'farmRideFree' : `${copy}${stage === 'done' ? 'Replay' : 'Resume'}`);
   $('farmRideArrow').classList.toggle('hidden', !active);
-  $('farmRideDetails').textContent = !active && farmRideProgress.bestMs
-    ? t('farmRideBest', { s: (farmRideProgress.bestMs / 1000).toFixed(1) }) : '';
+  $('farmRideDetails').textContent = !active && progress.bestMs
+    ? t('farmRideBest', { s: (progress.bestMs / 1000).toFixed(1) }) : '';
 }
 
-function updateFarmRide(dt) {
-  if (!farmRideActive()) return;
-  const event = farmRide.update(P.x, P.z, dt);
+function updateAdventure(dt, previous) {
+  if (!adventureActive()) return;
+  const { course, copy, flight, reward } = adventure;
+  const event = course.update(P, dt, previous);
   if (event === 'star') {
     save.coins += 10;
     persist();
-    toast(t('farmRideStarFound'), 'discover');
+    toast(t(`${copy}StarFound`), 'discover');
   } else if (event === 'reward') {
-    const custom = (save.custom.horse ||= { color: null, acc: 'none' });
+    const custom = (save.custom[P.sp] ||= { color: null, acc: 'none' });
     if (!custom.acc || custom.acc === 'none') {
-      custom.acc = 'farmCap';
+      custom.acc = reward;
       applyCustom(P.m, custom, accSize(P.s));
     }
     persist();
-    toast(t('farmRideReward'), 'level');
-    syncFarmRideTutorial();
+    toast(t(`${copy}Reward`), 'level');
+    syncAdventureTutorial();
   } else if (event === 'record' || event === 'finish') {
     if (event === 'record') persist();
-    toast(t(event === 'record' ? 'farmRideRecord' : 'farmRideFinish', { s: farmRide.elapsed.toFixed(1) }), 'discover');
-    syncFarmRideTutorial();
+    toast(t(event === 'record' ? 'farmRideRecord' : 'farmRideFinish', { s: course.elapsed.toFixed(1) }), 'discover');
+    syncAdventureTutorial();
   } else if (event) sfx('click');
-  if (event) renderFarmRide();
+  if (event) renderAdventure();
 
-  const target = farmRide.target;
+  const target = course.target;
   if (!target) return;
   const { x, z } = target;
   const rel = Math.atan2(x - P.x, z - P.z) - camYaw;
   $('farmRideArrow').style.transform = `rotate(${-rel}rad)`;
-  const distance = `${Math.round(Math.hypot(x - P.x, z - P.z))} m`;
-  const details = farmRide.timed && farmRide.stage === 'course' ? `${distance} · ${farmRide.elapsed.toFixed(1)} s` : distance;
+  const distance = Math.round(Math.hypot(x - P.x, z - P.z));
+  const parts = [`${distance} m`];
+  if (flight) {
+    const dy = target.y - P.y;
+    if (!P.flying) parts.push(t('flightTakeoff'));
+    else if (Math.abs(dy) > 1.5) parts.push(t(dy > 0 ? 'flightClimb' : 'flightDescend', { m: Math.round(Math.abs(dy)) }));
+    else parts.push(t('flightLevel'));
+  }
+  if (course.timed && course.stage === 'course') parts.push(t('adventureClock', { s: course.elapsed.toFixed(1) }));
+  const details = parts.join(' · ');
   const detailsEl = $('farmRideDetails');
   if (detailsEl.textContent !== details) detailsEl.textContent = details;
-  farmRideMarker.position.set(x, heightAt(x, z) + 0.22, z);
-  farmRideStar.visible = farmRide.stage === 'star';
-  farmRideFlag.visible = !farmRideStar.visible;
-  farmRideStar.position.y = farmRideFlag.position.y = 5 + Math.sin(time * 3) * 0.3;
+  if (flight) {
+    flightMarker.position.set(x, target.y, z);
+    flightRing.visible = target !== FLIGHT_START;
+    flightBeacon.visible = !flightRing.visible;
+    flightRing.rotation.y = target.yaw ?? 0;
+    flightBeacon.rotation.y = time * 2;
+  } else {
+    farmRideMarker.position.set(x, heightAt(x, z) + 0.22, z);
+    farmRideStar.visible = course.stage === 'star';
+    farmRideFlag.visible = !farmRideStar.visible;
+    farmRideStar.position.y = farmRideFlag.position.y = 5 + Math.sin(time * 3) * 0.3;
+  }
 }
 
 $('farmRideAction').addEventListener('click', () => {
-  if (mode !== 'play' || !farmRideAvailable() || !P.alive) return;
-  if (farmRideActive()) {
-    farmRide.reset();
-    farmRidePaused = true;
+  if (mode !== 'play' || !adventure || !P.alive) return;
+  if (adventureActive()) {
+    adventure.course.reset();
+    adventurePaused = true;
   } else {
-    farmRidePaused = false;
-    if (farmRide.stage === 'done') farmRide.replay();
+    adventurePaused = false;
+    if (adventure.course.stage === 'done') adventure.course.replay();
   }
-  syncFarmRideTutorial();
-  renderFarmRide();
+  syncAdventureTutorial();
+  renderAdventure();
 });
 
 // ================= screens: start, shop, worlds =================
@@ -2229,7 +2276,8 @@ function goTitle() {
   mode = 'title';
   if (P.m) { scene.remove(P.m.root); P.m = null; }
   P.sp = null; P.s = null;
-  renderFarmRide();
+  adventure = null;
+  renderAdventure();
   hideTutorial();
   $('hud').classList.add('hidden');
   renderStart();
@@ -2239,7 +2287,7 @@ function goTitle() {
 function refreshLang() {
   applyI18n();
   renderQuests();
-  renderFarmRide();
+  renderAdventure();
   renderFriends();
   renderStart();
   if (mode === 'shop') renderShop();
@@ -2507,6 +2555,7 @@ function loop() {
   if (P.sp && mode === 'play') updatePowers(dt);
   if (P.sp && (mode === 'play' || mode === 'dead')) {
     const lx = P.x, lz = P.z;
+    const previous = adventure?.flight && adventureActive() ? { x: P.x, y: P.y, z: P.z } : null;
     updatePlayer(dt);
     const moved = Math.hypot(P.x - lx, P.z - lz);
     tut.moved += moved;
@@ -2529,10 +2578,10 @@ function loop() {
       renderQuests();
     }
     if (mode === 'play') {
-      updateFarmRide(frameTime);
+      updateAdventure(frameTime, previous);
       updateExploration(dt);
       updateMinimap(dt);
-      if (!farmRideActive()) updateTutorial(dt);
+      if (!adventureActive()) updateTutorial(dt);
       updateHud();
       ambientCalls(dt);
     }
