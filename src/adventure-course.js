@@ -4,12 +4,14 @@ export function createCourse(progress, start, checkpoints, reached) {
   let gate;
   let elapsed;
   let timed;
+  let result;
 
   function reset() {
     stage = progress.complete ? 'done' : progress.star ? 'course' : 'star';
     gate = 0;
     elapsed = 0;
     timed = false;
+    result = null;
   }
   reset();
 
@@ -25,6 +27,7 @@ export function createCourse(progress, start, checkpoints, reached) {
     get gate() { return gate; },
     get elapsed() { return elapsed; },
     get timed() { return timed; },
+    get result() { return result; },
     get target() { return currentTarget(); },
     replay() {
       if (stage !== 'done') return;
@@ -48,9 +51,10 @@ export function createCourse(progress, start, checkpoints, reached) {
       progress.complete = true;
       if (!timed) return 'reward';
       const ms = Math.max(1, Math.round(elapsed * 1000));
-      if (progress.bestMs && progress.bestMs <= ms) return 'finish';
-      progress.bestMs = ms;
-      return 'record';
+      const newBest = !progress.bestMs || ms < progress.bestMs;
+      result = { ms, newBest };
+      if (newBest) progress.bestMs = ms;
+      return newBest ? 'record' : 'finish';
     },
   };
 }

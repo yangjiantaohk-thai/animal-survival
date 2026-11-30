@@ -1954,7 +1954,10 @@ function renderCustomize() {
     const b = document.createElement('button');
     b.className = `acc ${cu.acc === a ? 'on' : ''}`;
     b.textContent = ACC_ICON[a];
-    if (unlock) b.setAttribute('aria-label', t(unlock.rewardLabel));
+    if (unlock) {
+      b.dataset.accessory = a;
+      b.setAttribute('aria-label', t(unlock.rewardLabel));
+    }
     b.addEventListener('click', () => { cu.acc = a; applyCustomNow(); });
     ab.appendChild(b);
   }
@@ -2150,9 +2153,11 @@ function syncAdventureTutorial() {
 function renderAdventure() {
   const available = !!adventure && P.alive;
   const active = adventureActive();
+  const completed = available && !adventurePaused && adventure.course.stage === 'done';
   $('farmRide').classList.toggle('hidden', !available);
   const quests = $('quests');
   quests.classList.toggle('farm-active', active);
+  quests.classList.toggle('farm-complete', completed);
   if (available) quests.dataset.adventure = adventure.species;
   else delete quests.dataset.adventure;
   farmRideMarker.visible = active && !adventure.flight && !adventure.swim;
@@ -2160,14 +2165,21 @@ function renderAdventure() {
   if (swimScenery) swimScenery.root.visible = active && adventure.swim === true;
   if (!available) return;
   const { course, copy, gates, progress } = adventure;
+  const result = completed ? course.result : null;
   const stage = course.stage;
   const label = adventurePaused ? 'Paused' : {
     star: 'Star', course: 'Gate', ready: 'Ready', done: 'Done',
   }[stage];
   $('adventureTitle').textContent = t(`${copy}Title`);
-  $('farmRideStep').textContent = t(`${copy}${label}`, { i: course.gate, n: gates });
+  $('farmRideStep').textContent = result
+    ? t(result.newBest ? 'adventureNewBest' : 'adventureTimedDone')
+    : t(`${copy}${label}`, { i: course.gate, n: gates });
   $('farmRideAction').textContent = t(active ? 'farmRideFree' : `${copy}${stage === 'done' ? 'Replay' : 'Resume'}`);
   $('farmRideArrow').classList.toggle('hidden', !active);
+  $('farmRideResult').classList.toggle('hidden', !result);
+  $('farmRideResult').textContent = result ? t('adventureRunTime', { s: (result.ms / 1000).toFixed(1) }) : '';
+  $('farmRideInfo').classList.toggle('hidden', !active && !progress.bestMs);
+  $('farmRideReward').classList.toggle('hidden', !completed);
   $('farmRideDetails').textContent = !active && progress.bestMs
     ? t('farmRideBest', { s: (progress.bestMs / 1000).toFixed(1) }) : '';
 }
@@ -2251,6 +2263,17 @@ $('farmRideAction').addEventListener('click', () => {
   }
   syncAdventureTutorial();
   renderAdventure();
+});
+
+$('farmRideReward').addEventListener('click', () => {
+  if (mode !== 'play' || !P.alive || !adventure?.progress.complete) return;
+  sfx('click');
+  openCustomize();
+  const reward = $('cuAcc').querySelector(`[data-accessory="${adventure.reward}"]`);
+  if (reward) {
+    reward.classList.add('reward-highlight');
+    reward.focus();
+  }
 });
 
 // ================= screens: start, shop, worlds =================
