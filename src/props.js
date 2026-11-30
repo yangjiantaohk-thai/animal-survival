@@ -176,13 +176,6 @@ export function buildFarm(root, at, heightAt, colliders) {
     }
   }
 
-  // dirt yard and paths
-  const dirt = new THREE.Mesh(new THREE.CircleGeometry(20, 32), M.plain(0x9b7f58, 1));
-  dirt.rotation.x = -Math.PI / 2;
-  dirt.position.set(2, 0.07, -6);
-  dirt.scale.set(1.5, 0.7, 1);
-  dirt.receiveShadow = true;
-  g.add(dirt);
   // scattered hay bales
   for (const [x, z] of [[-1, -2], [0.6, -1.2], [5, 3], [-18, 2]]) {
     bales.push({ x, z, radius: 0.6, width: 1, yaw: Math.sin(x) * 0.7 });

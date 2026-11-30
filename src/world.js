@@ -5,8 +5,9 @@ import { makeNoise, mulberry32 } from './noise.js';
 import { BIOMES } from './biomes.js';
 import { buildFarm, buildLandmark } from './props.js';
 import { buildDecor } from './decor.js';
-import { farmTrailDistance, lakeRibbonGeometry, plantTrailFlowers, plantTrailVerge, storybookGroundLight, storybookWater } from './storybook.js';
+import { farmTrailDistance, farmYardCoverage, lakeRibbonGeometry, plantTrailFlowers, plantTrailVerge, storybookGroundLight, storybookWater, swayLakePlants } from './storybook.js';
 import { createMeadowPaint, createPlainsTrunk, paintCanopy, plantOakDetails } from './painted-plains.js';
+import { detailBlueMirrorLake } from './lake-art.js';
 
 export const WORLD_SIZE = 500;
 export const WORLD_R = 232; // players and animals stay inside this radius
@@ -67,6 +68,9 @@ export const isWater = (x, z) => heightAt(x, z) < -0.4;
 const _c1 = new THREE.Color(), _c2 = new THREE.Color();
 const trailColor = new THREE.Color(0xc59b60);
 const hillGrass = new THREE.Color(0x79af52);
+const yardColor = new THREE.Color(0xc6a46c);
+const wetShore = new THREE.Color(0xb8a67b);
+const lakeShelf = new THREE.Color(0x648f83);
 function groundColor(x, z, h, ny, out) {
   const P = B.palette;
   const n = N.fbm(x * 0.03 + 9, z * 0.03, 3);
@@ -84,8 +88,14 @@ function groundColor(x, z, h, ny, out) {
   if (B.id === 'grassland' && h > 1.2) {
     const slopeLight = smooth((h - 3) / 8) * smooth((ny - 0.78) / 0.16);
     out.lerp(hillGrass, slopeLight * (0.12 + 0.48 * smooth(n * 2 + 0.5)));
+    out.lerp(yardColor, farmYardCoverage(x, z) * (0.84 + n * 0.21));
     const edge = farmTrailDistance(x, z) + n * 1.8;
     out.lerp(trailColor, (1 - smooth((edge - 1.1) / 1.6)) * 0.88);
+  } else if (B.id === 'grassland' && h > -3.2) {
+    const wet = 1 - smooth(Math.abs(h + 0.08) / 1.42);
+    const shelf = smooth((-h - 0.37) / 1.25) * smooth((h + 3.2) / 1.35);
+    out.lerp(wetShore, wet * (0.58 + n * 0.32));
+    out.lerp(lakeShelf, shelf * (0.45 + n * 0.35));
   }
   return out;
 }
@@ -443,7 +453,8 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
     weedSpots.push({ x, z, h: heightAt(x, z) });
   }
   const weedGeo = storybook ? lakeRibbonGeometry() : new THREE.ConeGeometry(0.12, 1, 5).translate(0, 0.5, 0);
-  const weedMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: storybook ? THREE.DoubleSide : THREE.FrontSide });
+  const weedMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, vertexColors: storybook, side: storybook ? THREE.DoubleSide : THREE.FrontSide });
+  if (storybook) swayLakePlants(weedMaterial, storyClock);
   const weedMesh = new THREE.InstancedMesh(weedGeo, weedMaterial, weedSpots.length * 4);
   let wi = 0;
   for (const s of weedSpots) {
@@ -541,6 +552,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   if (storybook) {
     plantTrailFlowers(root, heightAt, smallScreen);
     plantTrailVerge(root, heightAt, smallScreen);
+    detailBlueMirrorLake(root, heightAt, WATERS[0], storyClock, smallScreen);
   }
 
   // ---------- weather (snow flakes or rain drops around the camera)

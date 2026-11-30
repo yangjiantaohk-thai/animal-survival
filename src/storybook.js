@@ -12,6 +12,15 @@ const segments = trail.slice(1).map((end, index) => {
   return { ...start, ux: dx / length, uz: dz / length, length };
 });
 
+export function farmYardCoverage(x, z) {
+  const dx = (x - 47) / 30, dz = (z + 46) / 20;
+  if (Math.abs(dx) > 1.16 || Math.abs(dz) > 1.16) return 0;
+  const edge = (dx * dx + dz * dz)
+    + 0.12 * Math.sin(x * 0.44 + z * 0.27)
+    + 0.055 * Math.sin(x * 1.12 - z * 0.73);
+  return 1 - THREE.MathUtils.smoothstep(edge, 0.49, 1.10);
+}
+
 export function farmTrailDistance(x, z) {
   if (x < -8 || x > 85 || z < -55 || z > 12) return Infinity;
   let distance = Infinity;
@@ -106,16 +115,38 @@ export function plantTrailVerge(root, heightAt, smallScreen) {
 }
 
 export function lakeRibbonGeometry() {
-  const ribbon = new THREE.PlaneGeometry(0.32, 1, 1, 8).translate(0, 0.5, 0);
+  const ribbon = new THREE.PlaneGeometry(0.41, 1, 2, 10).translate(0, 0.5, 0);
   const positions = ribbon.attributes.position;
+  const colors = new Float32Array(positions.count * 3);
+  const root = new THREE.Color(0x9ead72), tip = new THREE.Color(0xa9f5cc);
+  const tint = new THREE.Color();
   for (let i = 0; i < positions.count; i++) {
     const h = positions.getY(i);
-    const width = Math.sin(Math.PI * (0.14 + h * 0.86)) ** 0.7;
-    positions.setX(i, positions.getX(i) * width + 0.20 * h * h);
-    positions.setZ(i, Math.sin(h * Math.PI * 1.3) * 0.16 * h);
+    const x = positions.getX(i);
+    const width = Math.sin(Math.PI * (0.14 + h * 0.86)) ** 0.77;
+    const crease = Math.abs(x) / 0.205;
+    positions.setX(i, x * width + 0.29 * h * h);
+    positions.setZ(i, Math.sin(h * Math.PI * 1.38) * 0.22 * h
+      + crease * width * (0.036 + 0.048 * Math.sin(h * 14.8)));
+    tint.copy(root).lerp(tip, h * 0.78).multiplyScalar(1 - crease * (0.16 + 0.08 * Math.cos(h * 27)));
+    tint.toArray(colors, i * 3);
   }
+  ribbon.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   ribbon.computeVertexNormals();
   return ribbon;
+}
+
+export function swayLakePlants(material, clock) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.lakePlantTime = clock;
+    shader.vertexShader = `uniform float lakePlantTime;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vec3 plantOrigin = instanceMatrix[3].xyz;
+      float currentPhase = lakePlantTime * 1.25 + dot(plantOrigin.xz, vec2(0.46, 0.30));
+      transformed.x += sin(currentPhase + 2.3 * position.y) * position.y * position.y * 0.11;
+      transformed.z += cos(currentPhase * 0.72) * position.y * position.y * 0.066;
+    `);
+  };
 }
 
 // Two layered ripples drive both the surface and its highlights. This replaces the

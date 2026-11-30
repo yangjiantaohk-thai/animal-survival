@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './noise.js';
-import { farmTrailDistance } from './storybook.js';
+import { farmTrailDistance, farmYardCoverage } from './storybook.js';
 
 const CHUNK = 16;
 
@@ -56,6 +56,7 @@ export function createGrass(scene, heightAt, groundColorAt, biome) {
   const chunks = new Map();
   const dummy = new THREE.Object3D();
   const c = new THREE.Color(), base = new THREE.Color();
+  const verge = new THREE.Color(0x83a052);
 
   function buildChunk(cx, cz) {
     if (!density) return new THREE.Group();
@@ -68,15 +69,16 @@ export function createGrass(scene, heightAt, groundColorAt, biome) {
       const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK;
       const h = heightAt(x, z);
       if (h < 0.8 || h > Math.min(KIND === 'alpine' ? 45 : 30, biome.palette.snowLine)) continue;
-      if (biome.id === 'grassland' && farmTrailDistance(x, z) < 1.8) continue;
+      const yard = biome.id === 'grassland' ? farmYardCoverage(x, z) : 0;
+      if (biome.id === 'grassland' && (farmTrailDistance(x, z) < 1.8 || (yard > 0 && rnd() < yard * 0.96))) continue;
       dummy.position.set(x, h - 0.03, z);
       dummy.rotation.set(0, rnd() * 6.28, 0);
       const grazed = pen && Math.abs(x - pen.x) < pen.w / 2 && Math.abs(z - pen.z) < pen.d / 2;
-      const s = (0.75 + rnd() * 0.5) * tall * (grazed ? 0.55 : 1);
+      const s = (0.75 + rnd() * 0.5) * tall * (grazed ? 0.55 : 1) * (1 - yard * 0.56);
       dummy.scale.set(s, s * (0.7 + rnd() * 0.6), s);
       dummy.updateMatrix();
       mesh.setMatrixAt(n, dummy.matrix);
-      c.copy(base).multiplyScalar(0.92 + rnd() * 0.22);
+      c.copy(base).lerp(verge, yard * 0.70).multiplyScalar(0.92 + rnd() * 0.22);
       if (KIND === 'savanna') c.setRGB(0.78, 0.66, 0.36).multiplyScalar(0.85 + rnd() * 0.3);
       if (KIND === 'fern') c.setRGB(0.18, 0.42, 0.14).multiplyScalar(0.8 + rnd() * 0.5);
       if (KIND === 'alpine' && rnd() < 0.06) c.set([0x8a6ad0, 0xffffff, 0xf2c030][Math.floor(rnd() * 3)]); // tiny flowers
