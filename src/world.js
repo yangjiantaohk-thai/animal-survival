@@ -5,7 +5,7 @@ import { makeNoise, mulberry32 } from './noise.js';
 import { BIOMES } from './biomes.js';
 import { buildFarm, buildLandmark } from './props.js';
 import { buildDecor } from './decor.js';
-import { farmTrailDistance, lakeRibbonGeometry, plantTrailFlowers, storybookLakeBed, storybookWater } from './storybook.js';
+import { farmTrailDistance, lakeRibbonGeometry, plantTrailFlowers, storybookGroundLight, storybookWater } from './storybook.js';
 
 export const WORLD_SIZE = 500;
 export const WORLD_R = 232; // players and animals stay inside this radius
@@ -195,7 +195,7 @@ export function buildWorld(scene, { smallScreen = false } = {}) {
   })();
   const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: detail }));
   const storyClock = { value: 0 };
-  if (storybook) storybookLakeBed(terrain.material, storyClock);
+  if (storybook) storybookGroundLight(terrain.material, storyClock);
   terrain.receiveShadow = true;
   root.add(terrain);
 

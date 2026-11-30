@@ -109,16 +109,27 @@ export function storybookWater(material, clock, sunDirection) {
       float storyFacing = clamp(abs(dot(storyNormal, storyView)), 0.0, 1.0);
       float storyEdge = pow(1.0 - storyFacing, 4.0);
       float storyGlint = pow(max(dot(storyNormal, normalize(storyView + storySun)), 0.0), 90.0);
-      vec3 storyBlue = mix(vec3(0.055, 0.46, 0.51), vec3(0.28, 0.63, 0.79), storyEdge);
+      bool storyUnder = cameraPosition.y < 0.0;
+      vec3 storyBlue = storyUnder
+        ? mix(vec3(0.026, 0.44, 0.64), vec3(0.22, 0.65, 0.86), storyEdge)
+        : mix(vec3(0.043, 0.48, 0.63), vec3(0.26, 0.65, 0.83), storyEdge);
       float storyBands = 0.5 + 0.5 * sin(storyXZ.x * 1.1 + storyXZ.y * 1.65 + storyTime * 1.6 + sin(storyXZ.y * 0.65) * 1.6);
-      diffuseColor.rgb = storyBlue * (0.76 + 0.24 * storyBands) + vec3(0.68, 0.54, 0.29) * storyGlint;
-      diffuseColor.a *= cameraPosition.y < 0.0 ? 0.68 : mix(0.75, 1.0, storyEdge);
+      diffuseColor.rgb = storyBlue * (0.67 + 0.33 * storyBands) + vec3(0.68, 0.54, 0.29) * storyGlint;
+      diffuseColor.a *= storyUnder ? mix(0.44, 0.78, storyEdge) : mix(0.75, 1.0, storyEdge);
+    `).replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      if (storyUnder) {
+        float ripple = sin(storyXZ.x * 0.91 + storyXZ.y * 0.66 + storyTime * 0.75);
+        ripple += 0.75 * sin(storyXZ.y * 1.31 - storyXZ.x * 0.42 - storyTime * 1.15);
+        float glimmer = smoothstep(0.4, 1.60, ripple) * (1.0 - 0.62 * storyEdge);
+        totalEmissiveRadiance += vec3(0.010, 0.09, 0.13) + vec3(0.036, 0.19, 0.23) * glimmer;
+      }
     `);
   };
 }
 
-// Animated interlaced light on the lake bed, rendered in the existing terrain pass.
-export function storybookLakeBed(material, clock) {
+// Sunlit patches on the meadow and moving caustics in the existing terrain pass.
+export function storybookGroundLight(material, clock) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.storyTime = clock;
     shader.vertexShader = `varying vec3 vStoryGround;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
@@ -129,14 +140,21 @@ export function storybookLakeBed(material, clock) {
       varying vec3 vStoryGround;
       ${shader.fragmentShader}`.replace('#include <emissivemap_fragment>', `
       #include <emissivemap_fragment>
-      if (vStoryGround.y < 0.6) {
+      if (vStoryGround.y > 1.2) {
+        vec2 meadow = vStoryGround.xz;
+        float sweep = sin(meadow.x * 0.14 + meadow.y * 0.062 + sin(meadow.y * 0.16) * 1.3);
+        sweep += 0.5 * cos(meadow.y * 0.19 - meadow.x * 0.24);
+        float lightWash = smoothstep(0.05, 1.25, sweep) * smoothstep(1.2, 3.6, vStoryGround.y);
+        diffuseColor.rgb *= mix(vec3(0.90, 0.97, 1.04), vec3(1.13, 1.06, 0.94), lightWash);
+        totalEmissiveRadiance += vec3(0.033, 0.028, 0.009) * lightWash;
+      } else if (vStoryGround.y < 0.6) {
         vec2 storyUV = vStoryGround.xz * 1.45;
         float storyA = sin(storyUV.x + sin(storyUV.y * 0.79 - storyTime * 0.85) * 1.25 + storyTime * 0.32);
         float storyB = sin(storyUV.y + cos(storyUV.x * 0.91 + storyTime * 0.65) * 1.2);
         float storyLight = pow(max(1.0 - abs(storyA + storyB) * 0.5, 0.0), 4.0);
         float storyFade = smoothstep(-11.0, -2.0, vStoryGround.y) * (1.0 - smoothstep(-0.4, 0.05, vStoryGround.y));
         float storyShore = (1.0 - smoothstep(0.03, 0.46, abs(vStoryGround.y + 0.02))) * (0.25 + 0.25 * storyB);
-        totalEmissiveRadiance += vec3(0.09, 0.23, 0.19) * storyLight * storyFade + vec3(0.22, 0.24, 0.16) * storyShore;
+        totalEmissiveRadiance += vec3(0.08, 0.30, 0.31) * storyLight * storyFade + vec3(0.22, 0.24, 0.16) * storyShore;
       }
     `);
   };

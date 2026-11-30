@@ -100,7 +100,7 @@ export function createStorybookSky(sunDir) {
           float a = atan(dir.z, dir.x);
           float h = dir.y;
           float blue = 1.0 - exp(-max(h, 0.0) * 6.0);
-          vec3 col = mix(vec3(0.70, 0.87, 0.93), vec3(0.24, 0.61, 0.86), blue);
+          vec3 col = mix(vec3(0.72, 0.89, 0.96), vec3(0.17, 0.57, 0.87), blue);
           float sun = max(dot(dir, sunDir), 0.0);
           col += vec3(1.0, 0.87, 0.67) * (pow(sun, 500.0) * 1.2 + pow(sun, 18.0) * 0.14);
 

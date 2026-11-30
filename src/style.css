@@ -269,6 +269,23 @@ html, body, #hud, canvas { touch-action: none; }
 #farmRideArrow { display: inline-block; }
 #farmRideDetails { font-variant-numeric: tabular-nums; }
 #farmRideAction { min-height: 44px; margin-top: 4px; padding: 4px 10px; border-radius: 10px; background: #f9df92; color: #35260e; font-weight: 700; }
+#quests.farm-active {
+  --trail-accent: #f5bc49;
+  color: #38281e;
+  background: linear-gradient(155deg, #fff7dc, #fff0cb);
+  border: 1px solid #fff9eb;
+  border-left: 4px solid var(--trail-accent);
+  box-shadow: 0 4px 16px #23343740;
+}
+#quests.farm-active[data-adventure="parrot"] { --trail-accent: #e36a42; }
+#quests.farm-active[data-adventure="goldfish"] { --trail-accent: #38aebb; }
+#quests.farm-active #farmRide b { color: #492719; }
+#quests.farm-active #farmRideArrow { color: #8a4b09; }
+#quests.farm-active #farmRideDetails { color: #594636; }
+#quests.farm-active #farmRideAction {
+  background: linear-gradient(#ffe49c, #f7c872);
+  box-shadow: inset 0 -2px #8f500f36;
+}
 #questList div { position: relative; margin-top: 4px; padding: 3px 6px; background: rgba(255,255,255,.12); border-radius: 7px; display: flex; gap: 6px; overflow: hidden; }
 #questList small { display: block; margin-top: 6px; color: #efdfb5; font-weight: 700; }
 #questList .recommended { border: 1px solid rgba(255,224,130,.65); }
