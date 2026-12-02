@@ -18,6 +18,8 @@ import { createFlightCourse, FLIGHT_RINGS } from './flight-course.js';
 import { createFlightScenery } from './flight-art.js';
 import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS } from './fish-treasure.js';
 import { createTreasureScenery } from './treasure-art.js';
+import { createSnakeSearch, SNAKE_HIDEOUTS, SNAKE_SEARCH_RADIUS, SNAKE_REVEAL_RADIUS } from './snake-search.js';
+import { createSnakeSearchScenery } from './snake-search-art.js';
 import { MAX_LIVES, applyDeathPenalty, hungerAndThirstRate, isRelaxedExploration } from './survival-rules.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople, play as playHuman } from './people.js';
@@ -1178,11 +1180,11 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     const fx2 = (f.x - ox) * k, fz2 = (f.z - oz) * k;
     if (fx2 > 0 && fz2 > 0 && fx2 < size && fz2 < size) ctx.fillText(FOOD_ICON[f.kind][0], fx2, fz2);
   }
-  if (adventureActive()) {
-    const { course, flight, swim } = adventure;
+  if (adventureActive() && !searchingGrass()) {
+    const { course, flight, swim, search } = adventure;
     const target = course.target;
     ctx.fillStyle = '#ffe082';
-    const icon = swim ? '🦪' : flight ? '⭕' : course.stage === 'star' ? '⭐' : '🏁';
+    const icon = search ? '🌿' : swim ? '🦪' : flight ? '⭕' : course.stage === 'star' ? '⭐' : '🏁';
     ctx.fillText(icon, clamp((target.x - ox) * k, 10, size - 10), clamp((target.z - oz) * k, 10, size - 10));
   }
   for (const p of peers.values()) {
@@ -1294,7 +1296,14 @@ function setupButtons() {
 // ================= online play with friends =================
 let room = null; // { code, host, pvp }
 try { room = JSON.parse(sessionStorage.getItem('as_room')); } catch { room = null; }
-const saveRoom = () => (room ? sessionStorage.setItem('as_room', JSON.stringify(room)) : sessionStorage.removeItem('as_room'));
+function saveRoom() {
+  if (room) sessionStorage.setItem('as_room', JSON.stringify(room));
+  else sessionStorage.removeItem('as_room');
+  if (adventure?.search) {
+    syncAdventureTutorial();
+    renderAdventure();
+  }
+}
 const peers = net.peers;
 const EMOTES = ['e0', 'e1', 'e2', 'e3', 'e4', 'e5'];
 // Public relays cannot provide child-safe moderation. Keep communication to the
@@ -2116,6 +2125,10 @@ const adventures = {
     species: 'goldfish', copy: 'swim', progress: treasureProgress, course: createTreasureSwim(treasureProgress),
     gates: LAKE_PEARLS.length, reward: 'pearlCrown', rewardLabel: 'swimCrown', swim: true,
   },
+  snake: {
+    species: 'snake', copy: 'snakeSearch', progress: (save.snakeSearch ||= {}), course: createSnakeSearch(save.snakeSearch),
+    gates: SNAKE_HIDEOUTS.length, reward: 'fernCrown', rewardLabel: 'snakeSearchCrown', search: true,
+  },
 };
 let adventure = null;
 let adventurePaused = false;
@@ -2133,10 +2146,20 @@ farmRideMarker.add(farmRideStar, farmRideFlag, farmPennants.root);
 farmRideMarker.visible = false;
 const flightScenery = world.farm ? createFlightScenery(reducedMotion) : null;
 const swimScenery = world.farm ? createTreasureScenery(heightAt) : null;
-if (world.farm) scene.add(farmRideMarker, flightScenery.root, flightScenery.feedback, swimScenery.root);
+const snakeScenery = world.farm ? createSnakeSearchScenery(heightAt, reducedMotion,
+  textSprite('🌿', '#35552a', '#fff', 2.6), textSprite('🐞', '#923e29', '#fff', 1.6)) : null;
+if (world.farm) scene.add(farmRideMarker, flightScenery.root, flightScenery.feedback, swimScenery.root, snakeScenery.root);
+
+function adventureAvailable() {
+  return !!adventure && P.alive && !(adventure.search && room);
+}
 
 function adventureActive() {
-  return !!adventure?.course.target && P.alive && !adventurePaused;
+  return adventureAvailable() && !!adventure.course.target && !adventurePaused;
+}
+
+function searchingGrass() {
+  return adventure.search && adventure.course.stage === 'course';
 }
 
 function guidedFirstAdventure() {
@@ -2151,7 +2174,7 @@ function syncAdventureTutorial() {
 }
 
 function renderAdventure() {
-  const available = !!adventure && P.alive;
+  const available = adventureAvailable();
   const active = adventureActive();
   const completed = available && !adventurePaused && adventure.course.stage === 'done';
   $('farmRide').classList.toggle('hidden', !available);
@@ -2160,9 +2183,10 @@ function renderAdventure() {
   quests.classList.toggle('farm-complete', completed);
   if (available) quests.dataset.adventure = adventure.species;
   else delete quests.dataset.adventure;
-  farmRideMarker.visible = active && !adventure.flight && !adventure.swim;
+  farmRideMarker.visible = active && !adventure.flight && !adventure.swim && !adventure.search;
   if (flightScenery) flightScenery.root.visible = active && adventure.flight === true;
   if (swimScenery) swimScenery.root.visible = active && adventure.swim === true;
+  if (snakeScenery) snakeScenery.root.visible = active && adventure.search === true;
   if (!available) return;
   const { course, copy, gates, progress } = adventure;
   const result = completed ? course.result : null;
@@ -2186,7 +2210,7 @@ function renderAdventure() {
 
 function updateAdventure(dt, previous) {
   if (!adventureActive()) return;
-  const { course, copy, flight, swim, reward } = adventure;
+  const { course, copy, flight, swim, search, reward, progress } = adventure;
   const crossedRing = flight && course.stage === 'course' ? course.target : null;
   const event = course.update(P, dt, previous);
   if (event && crossedRing) flightScenery.markCrossing(crossedRing, time);
@@ -2207,6 +2231,12 @@ function updateAdventure(dt, previous) {
     if (event === 'record') persist();
     toast(t(event === 'record' ? 'farmRideRecord' : 'farmRideFinish', { s: course.elapsed.toFixed(1) }), 'discover');
     syncAdventureTutorial();
+  } else if (search && event === 'gate') {
+    if (!progress.complete) persist();
+    toast(t('snakeSearchFound', { i: course.gate }), 'discover');
+  } else if (event === 'complete') {
+    toast(t('snakeSearchAllFound'), 'discover');
+    syncAdventureTutorial();
   } else if (event) sfx((swim || flight) && event === 'gate' ? 'discover' : 'click');
   if (event) renderAdventure();
 
@@ -2215,8 +2245,10 @@ function updateAdventure(dt, previous) {
   const { x, z } = target;
   const rel = Math.atan2(x - P.x, z - P.z) - camYaw;
   $('farmRideArrow').style.transform = `rotate(${-rel}rad)`;
-  const distance = Math.round(Math.hypot(x - P.x, z - P.z));
-  const parts = [`${distance} m`];
+  const distance = Math.hypot(x - P.x, z - P.z);
+  const searchNearby = searchingGrass() && distance <= SNAKE_SEARCH_RADIUS;
+  $('farmRideArrow').classList.toggle('hidden', searchNearby);
+  const parts = [searchNearby ? t(distance <= SNAKE_REVEAL_RADIUS ? 'snakeSearchClose' : 'snakeSearchNearby') : `${Math.round(distance)} m`];
   if (flight) {
     const dy = target.y - P.y;
     if (!P.flying) parts.push(t('flightTakeoff'));
@@ -2233,7 +2265,9 @@ function updateAdventure(dt, previous) {
   const details = parts.join(' · ');
   const detailsEl = $('farmRideDetails');
   if (detailsEl.textContent !== details) detailsEl.textContent = details;
-  if (swim) {
+  if (search) {
+    snakeScenery.update(target, searchingGrass(), P, distance, time);
+  } else if (swim) {
     swimScenery.update(target, P, time);
   } else if (flight) {
     flightScenery.update(target, time);
@@ -2252,7 +2286,7 @@ function updateAdventure(dt, previous) {
 }
 
 $('farmRideAction').addEventListener('click', () => {
-  if (mode !== 'play' || !adventure || !P.alive) return;
+  if (mode !== 'play' || !adventureAvailable()) return;
   if (adventureActive()) {
     adventure.course.reset();
     flightScenery?.clearCrossing();
@@ -2266,7 +2300,7 @@ $('farmRideAction').addEventListener('click', () => {
 });
 
 $('farmRideReward').addEventListener('click', () => {
-  if (mode !== 'play' || !P.alive || !adventure?.progress.complete) return;
+  if (mode !== 'play' || !adventureAvailable() || !adventure.progress.complete) return;
   sfx('click');
   openCustomize();
   const reward = $('cuAcc').querySelector(`[data-accessory="${adventure.reward}"]`);
@@ -2389,7 +2423,10 @@ function openWorlds(sp) {
       const action = progress.complete ? 'starterReturn' : progress.star ? 'starterContinue' : 'starterEnter';
       b.classList.add('world-adventure');
       b.dataset.species = sp;
-      b.innerHTML = `${starterPicture(sp)}
+      const picture = featured.search
+        ? '<span class="snake-adventure-picture" aria-hidden="true">🐍 <span>🐞</span></span>'
+        : starterPicture(sp);
+      b.innerHTML = `${picture}
         <span class="world-adventure-copy">
           <span class="world-adventure-name">${nameOf(w)}${a.homes[id] ? ' · 🏠 ✓' : ''}</span>
           <span class="name">${t(`${copy}Title`)}</span>

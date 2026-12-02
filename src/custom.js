@@ -2,14 +2,27 @@
 import * as THREE from 'three';
 
 export const COLORS = [null, 0xffffff, 0x222222, 0x8b5a2b, 0xd2691e, 0xf2c14e, 0xe63946, 0xff8fab, 0x7b2cbf, 0x3a86ff, 0x2a9d8f, 0x70c050];
-export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses', 'farmCap', 'flightGoggles', 'pearlCrown'];
-export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️', farmCap: '🤠', flightGoggles: '🥽', pearlCrown: '🦪' };
+export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses', 'farmCap', 'flightGoggles', 'pearlCrown', 'fernCrown'];
+export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️', farmCap: '🤠', flightGoggles: '🥽', pearlCrown: '🦪', fernCrown: '🌿' };
 
 const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, ...extra });
 
 function makeAccessory(id) {
   const g = new THREE.Group();
-  if (id === 'pearlCrown') {
+  if (id === 'fernCrown') {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.05, 8, 24), mat(0x927044));
+    band.rotation.x = -Math.PI / 2;
+    g.add(band);
+    const leafShape = new THREE.SphereGeometry(1, 12, 8);
+    const leaves = [mat(0x85b44f), mat(0xc1ce63)];
+    for (let i = -2; i <= 2; i++) {
+      const leaf = new THREE.Mesh(leafShape, leaves[Math.abs(i) % 2]);
+      leaf.position.set(i * 0.15, 0.21 - Math.abs(i) * 0.045, 0.32 - i * i * 0.034);
+      leaf.scale.set(0.10, 0.27 - Math.abs(i) * 0.046, 0.043);
+      leaf.rotation.z = -i * 0.34;
+      g.add(leaf);
+    }
+  } else if (id === 'pearlCrown') {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.075, 8, 20), mat(0x70dac6));
     band.rotation.x = -Math.PI / 2;
     g.add(band);
