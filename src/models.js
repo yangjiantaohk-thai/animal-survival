@@ -7,6 +7,8 @@ import { hasGltf, buildGltf, animateGltf } from './gltfModels.js';
 import { hasHuman, buildHumanPlayer, animateHumanPlayer } from './people.js';
 import { buildStorybookGoldfish } from './goldfish-model.js';
 import { createParrotPlumage } from './parrot-plumage.js';
+import { buildStorybookSnail, animateStorybookSnail } from './snail-model.js';
+import { buildStorybookSnake, animateStorybookSnake } from './snake-model.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -608,6 +610,8 @@ export const SPECIES = {
   // ---------------- LAND (plant eaters)
   horse: { type: 'land', diet: 'plant', hp: 120, atk: 12, speed: 6, sprint: 16, radius: 0.8, eye: 2.0, price: 0, emoji: '🐎', en: 'Horse', zh: '马', attack: 'kick',
     build: () => Q({ color: 0x8b5a2b, dark: 0x2b1a10, leg: 0x7a4c22, muzzle: 0x6d4524, len: 1.25, girth: 0.6, legLen: 1.25, legR: 0.11, neckUp: 1.35, headFwd: 0.55, head: 0.3, snout: 0.42, ears: 'pointy', tail: 'hair', mane: true, hoof: 0x222222 }) },
+  snail: { type: 'land', diet: 'plant', hp: 60, atk: 5, speed: 2.8, sprint: 5.2, radius: 0.6, eye: 1.05, price: 25, emoji: '🐌', en: 'Snail', zh: '蜗牛', attack: 'bite',
+    build: buildStorybookSnail },
   rabbit: { type: 'land', diet: 'plant', ai: 'flee', hp: 35, atk: 5, speed: 5, sprint: 12, radius: 0.3, eye: 0.4, price: 50, coins: 5, xp: 12, emoji: '🐇', en: 'Rabbit', zh: '兔子', attack: 'kick',
     build: () => Q({ color: 0xa88b6c, belly: 0xece3d6, len: 0.3, girth: 0.25, legLen: 0.12, legR: 0.05, neckUp: 0.75, headFwd: 0.04, head: 0.19, snout: 0.09, ears: 'long', tail: 'puff' }) },
   arcticHare: { type: 'land', diet: 'plant', ai: 'flee', hp: 35, atk: 5, speed: 5, sprint: 12, radius: 0.32, eye: 0.4, price: 80, coins: 6, xp: 12, emoji: '🐇', en: 'Arctic Hare', zh: '北极兔', attack: 'kick',
@@ -646,6 +650,8 @@ export const SPECIES = {
     build: () => Q({ color: 0xf4f2ec, dark: 0xdedad0, leg: 0xeae6dc, len: 1.25, girth: 0.6, legLen: 1.25, legR: 0.11, neckUp: 1.35, headFwd: 0.55, head: 0.3, snout: 0.42, ears: 'pointy', tail: 'hair', mane: true, hoof: 0x444444 }) },
 
   // ---------------- LAND (meat eaters)
+  snake: { type: 'land', diet: 'meat', hp: 70, atk: 12, speed: 4, sprint: 9, radius: 0.58, eye: 0.82, price: 125, emoji: '🐍', en: 'Snake', zh: '蛇', attack: 'bite',
+    build: buildStorybookSnake },
   fox: { type: 'land', diet: 'meat', ai: 'defend', hp: 70, atk: 11, speed: 5.5, sprint: 14, radius: 0.45, eye: 0.7, price: 250, coins: 14, xp: 28, emoji: '🦊', en: 'Fox', zh: '狐狸', attack: 'bite',
     build: () => Q({ color: 0xd2691e, belly: 0xf5efe6, leg: 0x3a2418, len: 0.55, girth: 0.25, legLen: 0.36, legR: 0.05, neckUp: 0.75, headFwd: 0.14, head: 0.21, snout: 0.22, ears: 'pointy', tail: 'bushy', tailTip: 0xffffff, muzzle: 0xf5efe6 }) },
   arcticFox: { type: 'land', diet: 'meat', ai: 'defend', hp: 70, atk: 11, speed: 5.5, sprint: 14, radius: 0.45, eye: 0.7, price: 300, coins: 15, xp: 30, emoji: '🦊', en: 'Arctic Fox', zh: '北极狐', attack: 'bite',
@@ -713,6 +719,8 @@ const approach = (cur, target, k) => cur + (target - cur) * Math.min(1, k);
 export function animate(m, st) {
   if (m.kind === 'gltf') { animateGltf(m, st); return; }
   if (m.kind === 'human') { animateHumanPlayer(m, st); return; }
+  if (m.kind === 'snail') { animateStorybookSnail(m, st); return; }
+  if (m.kind === 'snake') { animateStorybookSnake(m, st); return; }
   if (m.kind === 'static') return;
   const { dt, t } = st;
   const sc = m.root.scale.x || 1;
