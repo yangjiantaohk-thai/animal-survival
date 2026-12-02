@@ -299,6 +299,17 @@ html, body, #hud, canvas { touch-action: none; }
   color: #6a421d;
   font-weight: 700;
 }
+#flightNext {
+  flex-basis: 100%;
+  min-height: 44px;
+  border-radius: 10px;
+  background: #236886;
+  color: #fff;
+  font-weight: 800;
+}
+#quests.farm-complete .adventure-actions #flightNext { flex-basis: 100%; }
+.journal-card[data-route="skyChallenge"] { background: #edf7fc; border-color: #a7d3e6; }
+.journal-card[data-route="skyChallenge"] .journal-action { background: #d1edf7; color: #15516a; }
 #quests.farm-active {
   --trail-accent: #f5bc49;
   color: #38281e;
