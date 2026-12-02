@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 
 export const COLORS = [null, 0xffffff, 0x222222, 0x8b5a2b, 0xd2691e, 0xf2c14e, 0xe63946, 0xff8fab, 0x7b2cbf, 0x3a86ff, 0x2a9d8f, 0x70c050];
-export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses', 'farmCap', 'flightGoggles', 'pearlCrown', 'fernCrown'];
-export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️', farmCap: '🤠', flightGoggles: '🥽', pearlCrown: '🦪', fernCrown: '🌿' };
+export const ACCESSORIES = ['none', 'crown', 'cap', 'party', 'flower', 'bow', 'scarf', 'glasses', 'farmCap', 'flightGoggles', 'pearlCrown', 'fernCrown', 'leafCap'];
+export const ACC_ICON = { none: '🚫', crown: '👑', cap: '🧢', party: '🥳', flower: '🌸', bow: '🎀', scarf: '🧣', glasses: '🕶️', farmCap: '🤠', flightGoggles: '🥽', pearlCrown: '🦪', fernCrown: '🌿', leafCap: '🍃' };
 
 const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, ...extra });
 
@@ -45,8 +45,8 @@ function makeAccessory(id) {
       gem.position.set(Math.cos(a) * 0.5, 0.02, Math.sin(a) * 0.5);
       g.add(gem);
     }
-  } else if (id === 'cap' || id === 'farmCap') {
-    const c = mat(id === 'farmCap' ? 0xe4a74e : 0xe63946);
+  } else if (id === 'cap' || id === 'farmCap' || id === 'leafCap') {
+    const c = mat({ cap: 0xe63946, farmCap: 0xe4a74e, leafCap: 0x6b9a45 }[id]);
     const top = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), c);
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 16, 1, false, -Math.PI / 2, Math.PI), c);
     brim.position.set(0, 0.02, 0.28);
@@ -56,6 +56,13 @@ function makeAccessory(id) {
       const band = new THREE.Mesh(new THREE.CylinderGeometry(0.49, 0.5, 0.09, 16), mat(0x663922));
       band.position.y = 0.055;
       g.add(band);
+    }
+    if (id === 'leafCap') {
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), mat(0xc8da67));
+      leaf.scale.set(0.17, 0.35, 0.07);
+      leaf.position.set(0.19, 0.47, 0.16);
+      leaf.rotation.z = -0.65;
+      g.add(leaf);
     }
   } else if (id === 'party') {
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 16), mat(0x7b2cbf));
