@@ -13,6 +13,8 @@ import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './cust
 import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommendedQuest, createTreasures } from './quests.js';
 import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS, FARM_STAR } from './farm-ride.js';
 import { createCoursePennants } from './farm-art.js';
+import { FARM_FLAGS, FARM_FLAG_REWARD, isFarmFlagPlayer, startFarmFlagHunt, readFarmFlagHunt, findFarmFlags } from './farm-flag-hunt.js';
+import { createFarmFlagMarkers } from './farm-flag-art.js';
 import { createStorybookSky } from './storybook-sky.js';
 import { createFlightCourse, FLIGHT_RINGS, SKY_CHALLENGE_ROUTE } from './flight-course.js';
 import { createFlightScenery } from './flight-art.js';
@@ -677,7 +679,7 @@ function startGame(sp, journalRoute = null) {
   save.lastBiome = B.id;
   save.lastAnimal = sp;
   activeQuests = prepareQuestBoard(save, B.id, questCtx());
-  if (room?.host && net.status === 'on') setRoom({ world: B.id, pvp: !!net.room?.pvp });
+  if (room?.host && net.status === 'on') publishFarmRoom(B.id);
   persist();
   mode = 'play';
   showScreen(null);
@@ -691,6 +693,7 @@ function startGame(sp, journalRoute = null) {
   hideTutorial();
   syncAdventureTutorial();
   renderAdventure();
+  renderFarmFlagHunt();
   renderPowers();
   renderQuests();
   updateHud(true);
@@ -1194,6 +1197,19 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     const icon = dew ? '💧' : search ? '🌿' : swim ? '🦪' : flight ? '⭕' : course.stage === 'star' ? '⭐' : '🏁';
     ctx.fillText(icon, clamp((target.x - ox) * k, 10, size - 10), clamp((target.z - oz) * k, 10, size - 10));
   }
+  if (farmFlagActive()) {
+    FARM_FLAGS.forEach(({ x, z, color }, index) => {
+      if (farmFlagState().finders[index]) return;
+      const px = clamp((x - ox) * k, 9, size - 9);
+      const pz = clamp((z - oz) * k, 9, size - 9);
+      ctx.fillStyle = `#${color.toString(16)}`;
+      ctx.strokeStyle = '#fff7dd';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px - 2, pz + 5); ctx.lineTo(px - 2, pz - 5);
+      ctx.lineTo(px + 6, pz - 2); ctx.lineTo(px - 2, pz + 1);
+      ctx.fill(); ctx.stroke();
+    });
+  }
   for (const p of peers.values()) {
     if (p.away || !p.m) continue;
     const px = (p.x - ox) * k, pz = (p.z - oz) * k;
@@ -1310,6 +1326,7 @@ function saveRoom() {
     if (adventure.solo) syncAdventureTutorial();
     renderAdventure();
   }
+  renderFarmFlagHunt();
 }
 const peers = net.peers;
 const EMOTES = ['e0', 'e1', 'e2', 'e3', 'e4', 'e5'];
@@ -1391,6 +1408,8 @@ function onPeerState(m) {
   Object.assign(p, {
     name: m.n, w: m.w, tx: m.x, ty: m.y, tz: m.z, tyaw: m.r, v: m.v, f: m.f, d: m.d, e: m.e, l: m.l,
     s: m.s, hp: m.hp, mx: m.mx, a: m.a, sw: m.sw, last: time, away: false,
+    flagId: isFarmFlagPlayer(m.flagId) && m.flagReady === true ? m.flagId : null,
+    flagSeen: performance.now(),
   });
 }
 
@@ -1440,6 +1459,7 @@ function onPeerEvent(m) {
 
 function onRoom(r) {
   renderFriends();
+  renderFarmFlagHunt();
   if (P.sp && r.world && r.world !== B.id && !room?.host) toast(t('roomMoved', { world: nameOf(BIOMES[r.world] || B) }));
 }
 
@@ -1447,7 +1467,10 @@ net.handlers.state = onPeerState;
 net.handlers.event = onPeerEvent;
 net.handlers.room = onRoom;
 net.handlers.npc = (m) => onNpcSnap(m);
-net.handlers.status = () => { renderFriends(); updateNetBadge(); };
+net.handlers.status = (status) => {
+  if (status === 'on' && room?.host && P.sp) publishFarmRoom(B.id);
+  renderFriends(); updateNetBadge(); renderFarmFlagHunt();
+};
 
 let sendT = 0;
 function netTick(dt) {
@@ -1457,11 +1480,13 @@ function netTick(dt) {
   const playing = P.sp && (mode === 'play' || mode === 'dead');
   sendT = playing ? 0.1 : 1;
   if (!P.sp) return;
+  tickFarmFlagHunt();
   sendState({
     n: save.nick || 'Player', sp: P.sp, w: B.id, rd: P.rideSp || undefined, cu: save.custom?.[P.sp],
     x: +P.x.toFixed(2), y: +P.y.toFixed(2), z: +P.z.toFixed(2), r: +P.yaw.toFixed(2),
     v: +P.speedNow.toFixed(1), f: P.flying ? 1 : 0, d: P.dive ? 1 : 0, e: P.eatT > 0 ? 1 : 0, l: P.lungeT > 0 ? 1 : 0,
     s: +P.scale.toFixed(2), hp: Math.round(P.hp), mx: P.maxHp, a: P.alive ? 1 : 0, sw: P.s.type !== 'water' || P.inWater ? 1 : 0,
+    ...(isFlagPlayerReady() ? { flagId: flagPlayerId(), flagReady: true } : {}),
   });
 }
 
@@ -1563,7 +1588,7 @@ function createRoom() {
   if (!needNick()) return;
   room = { code: makeRoomCode(), host: true, pvp: false };
   saveRoom();
-  joinRoom(room.code, (ok) => { if (ok) setRoom({ world: P.sp ? B.id : null, pvp: false }); renderFriends(); });
+  joinRoom(room.code, (ok) => { if (ok && !P.sp) publishFarmRoom(null); renderFriends(); });
   renderFriends();
 }
 function joinByCode() {
@@ -1577,9 +1602,9 @@ function joinByCode() {
 }
 function leaveFriends() {
   stopVoice();
-  leaveRoom();
   for (const p of [...peers.values()]) removePeer(p, false);
   room = null;
+  leaveRoom();
   saveRoom();
   renderFriends();
   updateNetBadge();
@@ -1608,6 +1633,104 @@ function updateNetBadge() {
   const here = [...peers.values()].filter((p) => !p.away).length;
   b.textContent = `${net.status === 'on' ? '🟢' : net.status === 'failed' ? '🔴' : '🟡'} ${room.code} · 👫 ${here + 1}`;
 }
+
+function publishFarmRoom(worldId) {
+  setRoom({ world: worldId, pvp: !!room.pvp, flags: readFarmFlagHunt(room.flags) });
+}
+
+function farmFlagState() {
+  return room ? readFarmFlagHunt(room.host ? room.flags : net.room?.flags) : null;
+}
+
+function farmFlagActive() {
+  return !!(world.farm && P.alive && P.sp && P.s.type !== 'water' && farmFlagState()?.finders.includes(null));
+}
+
+function flagPlayerId() {
+  if (!isFarmFlagPlayer(room.flagId)) {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    room.flagId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    sessionStorage.setItem('as_room', JSON.stringify(room));
+  }
+  return room.flagId;
+}
+
+function isFlagPlayerReady() {
+  return !!(room && world.farm && P.alive && P.sp && P.s.type !== 'water' && mode === 'play');
+}
+
+function readyFlagFriends() {
+  const now = performance.now();
+  return [...peers.values()].filter((p) => p.flagId && p.flagId !== room.flagId
+    && !p.away && p.a === 1 && SPECIES[p.sp]?.type !== 'water' && now - p.flagSeen < 2500);
+}
+
+function renderFarmFlagHunt(friends = room ? readyFlagFriends() : []) {
+  const state = farmFlagState();
+  const done = state && !state.finders.includes(null);
+  if (done && net.status === 'on' && !save.farmFlagsReward && state.finders.includes(room.flagId)) {
+    save.farmFlagsReward = true;
+    save.coins += FARM_FLAG_REWARD;
+    persist();
+    toast(t('flagReward', { n: FARM_FLAG_REWARD }), 'level');
+  }
+
+  const present = !!(room && world.farm && P.sp && P.alive);
+  const active = present && farmFlagActive();
+  $('coopPanel').classList.toggle('hidden', !present);
+  const quests = $('quests');
+  const wasActive = quests.classList.contains('coop-active');
+  quests.classList.toggle('coop-active', active);
+  if (wasActive !== active) {
+    renderAdventure();
+    syncAdventureTutorial();
+  }
+  if (!present) return;
+  const found = state?.finders.filter(Boolean) ?? [];
+  const count = state ? t('flagCount', { i: found.length, n: FARM_FLAGS.length }) : '';
+  const start = $('coopStart');
+  const canStart = isFlagPlayerReady() && friends.length > 0 && net.status === 'on';
+  start.classList.toggle('hidden', !room.host || !!state || P.s.type === 'water');
+  start.disabled = !canStart;
+  let label = 'flagGather';
+  if (P.s.type === 'water') label = 'flagLandAnimal';
+  else if (done) label = found.includes(room.flagId) ? 'flagFinished' : 'flagTeamFinished';
+  else if (net.status !== 'on') label = 'flagConnecting';
+  else if (active && !room.host && !friends.some((p) => p.id === net.room?.host)) label = 'flagWaitingHost';
+  else if (active && found.length === FARM_FLAGS.length - 1 && found.every((id) => id === room.flagId)) label = 'flagSaveLast';
+  else if (active) label = 'flagFind';
+  else if (!room.host) label = 'flagWaitingHost';
+  else if (canStart) label = 'flagReady';
+  const step = t(label);
+  if ($('coopStep').textContent !== step) $('coopStep').textContent = step;
+  if ($('coopCount').textContent !== count) $('coopCount').textContent = count;
+}
+
+function tickFarmFlagHunt() {
+  const friends = readyFlagFriends();
+  const state = farmFlagState();
+  if (room.host && isFlagPlayerReady() && state?.finders.includes(null)) {
+    const players = [{ id: flagPlayerId(), x: P.x, y: P.y, z: P.z },
+      ...friends.map((p) => ({ id: p.flagId, x: p.tx, y: p.ty, z: p.tz }))];
+    const next = findFarmFlags(state, players, heightAt);
+    if (next.finders !== state.finders) {
+      room.flags = next;
+      sessionStorage.setItem('as_room', JSON.stringify(room));
+      publishFarmRoom(B.id);
+      sfx('discover');
+    }
+  }
+  renderFarmFlagHunt(friends);
+}
+
+$('coopStart').addEventListener('click', () => {
+  if (!room?.host || net.status !== 'on' || !isFlagPlayerReady() || farmFlagState() || !readyFlagFriends().length) return;
+  room.flags = startFarmFlagHunt();
+  saveRoom();
+  publishFarmRoom(B.id);
+  sfx('click');
+});
+
 function sendEmote(k) {
   showBubble(P, k);
   P.bubbleT = 4;
@@ -2167,15 +2290,17 @@ const swimScenery = world.farm ? createTreasureScenery(heightAt) : null;
 const snakeScenery = world.farm ? createSnakeSearchScenery(heightAt, reducedMotion,
   textSprite('🌿', '#35552a', '#fff', 2.6), textSprite('🐞', '#923e29', '#fff', 1.6)) : null;
 const dewScenery = world.farm ? createDewScenery(heightAt, reducedMotion, textSprite('🍃', '#35552a', '#fff', 2.6)) : null;
+const farmFlagMarkers = world.farm ? createFarmFlagMarkers(heightAt,
+  (color) => textSprite('⚑', '#284c34', `#${color.toString(16)}`, 2.8), reducedMotion) : null;
 if (world.farm) scene.add(farmRideMarker, flightScenery.root, flightScenery.feedback, skyScenery.root, skyScenery.feedback,
-  swimScenery.root, snakeScenery.root, dewScenery.root);
+  swimScenery.root, snakeScenery.root, dewScenery.root, farmFlagMarkers.root);
 
 function activeFlightScenery() {
   return adventure?.advanced ? skyScenery : flightScenery;
 }
 
 function adventureAvailable() {
-  return !!adventure && P.alive && !(adventure.solo && room);
+  return !!adventure && P.alive && !(adventure.solo && room) && !farmFlagActive();
 }
 
 function adventureActive() {
@@ -2192,7 +2317,7 @@ function guidedFirstAdventure() {
 
 function syncAdventureTutorial() {
   const tutorial = $('tutorial');
-  const guideActive = adventureActive();
+  const guideActive = adventureActive() || farmFlagActive();
   if (!guideActive && !save.tutorialDone && !tut.steps.length) startTutorial();
   tutorial.classList.toggle('hidden', guideActive || save.tutorialDone);
 }
@@ -2425,6 +2550,7 @@ function openJournal(focusSpecies) {
 
 function renderJournal() {
   const cards = $('journalCards');
+  $('journalCoopBadge').classList.toggle('hidden', !save.farmFlagsReward);
   cards.replaceChildren();
   for (const [key, { species, copy, progress, reward, rewardIcon, rewardLabel, gates, requires }] of Object.entries(adventures)) {
     const owned = save.owned.includes(species);
@@ -2556,6 +2682,7 @@ function goTitle() {
   P.sp = null; P.s = null;
   adventure = null;
   renderAdventure();
+  renderFarmFlagHunt();
   hideTutorial();
   $('hud').classList.add('hidden');
   renderStart();
@@ -2566,6 +2693,7 @@ function refreshLang() {
   applyI18n();
   renderQuests();
   renderAdventure();
+  renderFarmFlagHunt();
   renderFriends();
   renderStart();
   if (mode === 'journal') renderJournal();
@@ -2708,7 +2836,7 @@ $('joinRoomBtn').addEventListener('click', joinByCode);
 $('leaveRoomBtn').addEventListener('click', leaveFriends);
 $('inviteBtn').addEventListener('click', invite);
 $('roomPlayBtn').addEventListener('click', roomPlay);
-$('pvpToggle').addEventListener('change', (e) => { if (room?.host) { room.pvp = e.target.checked; saveRoom(); setRoom({ world: net.room?.world ?? (P.sp ? B.id : null), pvp: room.pvp }); } });
+$('pvpToggle').addEventListener('change', (e) => { if (room?.host) { room.pvp = e.target.checked; saveRoom(); publishFarmRoom(net.room?.world ?? (P.sp ? B.id : null)); } });
 $('netBadge').addEventListener('click', openFriends);
 $('emoteBtn').addEventListener('click', () => $('emotes').classList.toggle('hidden'));
 $('chatBtn').addEventListener('click', () => { $('chatBar').classList.toggle('hidden'); if (!$('chatBar').classList.contains('hidden')) $('chatInput').focus(); });
@@ -2815,7 +2943,7 @@ await Promise.all([loadModels(), loadHuman()]);
 const farmPeople = createFarmPeople(scene, world.farm, heightAt, (sp) => buildModel(sp), animate);
 populate();
 applyI18n();
-if (room?.code) joinRoom(room.code, (ok) => { if (ok && room.host && P.sp) setRoom({ world: B.id, pvp: !!room.pvp }); });
+if (room?.code) joinRoom(room.code);
 {
   const inv = new URLSearchParams(location.search).get('room');
   if (inv) {
@@ -2870,7 +2998,7 @@ function loop() {
       updateAdventure(frameTime, previous);
       updateExploration(dt);
       updateMinimap(dt);
-      if (!adventureActive()) updateTutorial(dt);
+      if (!adventureActive() && !farmFlagActive()) updateTutorial(dt);
       updateHud();
       ambientCalls(dt);
     }
@@ -2889,6 +3017,7 @@ function loop() {
   const showFlightFeedback = adventureAvailable() && !adventurePaused && mode === 'play' && adventure.flight;
   flightScenery?.updateCrossing(time, showFlightFeedback && !adventure.advanced);
   skyScenery?.updateCrossing(time, showFlightFeedback && adventure.advanced);
+  farmFlagMarkers?.update(farmFlagActive() ? farmFlagState() : null, time);
   updateFloaters(dt);
   renderer.render(scene, camera);
 }

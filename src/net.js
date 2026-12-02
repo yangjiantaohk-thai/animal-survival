@@ -36,33 +36,45 @@ export const net = {
 };
 
 const T = (k) => `${BASE}${net.code}/${k}`;
+let joinAttempt = 0;
+let pendingClient = null;
 
 function setStatus(s) {
   net.status = s;
   net.handlers.status(s);
 }
 
-function tryBroker(i, onDone) {
+function tryBroker(i, onDone, attempt) {
+  if (attempt !== joinAttempt) return;
   if (i >= BROKERS.length) { setStatus('failed'); onDone(false); return; }
+  const prefix = `${BASE}${net.code}/`;
   const c = mqtt.connect(BROKERS[i], {
     clientId: `as_${net.id}_${Math.random().toString(16).slice(2, 6)}`,
     connectTimeout: 7000, reconnectPeriod: 3000, clean: true, keepalive: 30,
-    will: { topic: T('event'), payload: JSON.stringify({ t: 'leave', id: net.id }), qos: 0, retain: false },
+    will: { topic: `${prefix}event`, payload: JSON.stringify({ t: 'leave', id: net.id }), qos: 0, retain: false },
   });
+  pendingClient = c;
   let ok = false;
-  const fail = setTimeout(() => { if (!ok) { c.end(true); tryBroker(i + 1, onDone); } }, 8000);
+  const fail = setTimeout(() => {
+    if (ok || attempt !== joinAttempt) return;
+    pendingClient = null;
+    c.end(true);
+    tryBroker(i + 1, onDone, attempt);
+  }, 8000);
   c.on('connect', () => {
+    if (attempt !== joinAttempt || (!ok && pendingClient !== c)) return;
     if (ok) { setStatus('on'); return; } // reconnected
     ok = true;
     clearTimeout(fail);
+    pendingClient = null;
     net.client = c;
-    c.subscribe([T('state'), T('event'), T('room'), T('npc')]);
+    c.subscribe(['state', 'event', 'room', 'npc'].map((k) => prefix + k));
     setStatus('on');
     onDone(true);
   });
   c.on('close', () => { if (ok && net.client === c) setStatus('connecting'); });
   c.on('message', (topic, buf) => {
-    if (buf.length > MAX_MESSAGE_BYTES) return;
+    if (net.client !== c || !topic.startsWith(prefix) || buf.length > MAX_MESSAGE_BYTES) return;
     let m;
     try { m = JSON.parse(buf.toString()); } catch { return; }
     if (!m || m.id === net.id) return;
@@ -77,10 +89,12 @@ export function joinRoom(code, onDone = () => {}) {
   leaveRoom();
   net.code = cleanCode(code);
   setStatus('connecting');
-  tryBroker(0, onDone);
+  tryBroker(0, onDone, joinAttempt);
 }
 
 export function leaveRoom() {
+  joinAttempt++;
+  if (pendingClient) { pendingClient.end(true); pendingClient = null; }
   if (net.client) {
     try { net.client.publish(T('event'), JSON.stringify({ t: 'leave', id: net.id })); } catch { /* ignore */ }
     net.client.end(true);
