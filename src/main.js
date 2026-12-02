@@ -20,6 +20,8 @@ import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS } from './fish-treasur
 import { createTreasureScenery } from './treasure-art.js';
 import { createSnakeSearch, SNAKE_HIDEOUTS, SNAKE_SEARCH_RADIUS, SNAKE_REVEAL_RADIUS } from './snake-search.js';
 import { createSnakeSearchScenery } from './snake-search-art.js';
+import { createDewTrail, DEW_DROPS } from './snail-trail.js';
+import { createDewScenery } from './snail-trail-art.js';
 import { MAX_LIVES, applyDeathPenalty, hungerAndThirstRate, isRelaxedExploration } from './survival-rules.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople, play as playHuman } from './people.js';
@@ -635,7 +637,7 @@ function setRider(on) {
   persist();
   $('btnRider').classList.toggle('pressed', !!P.rider);
 }
-function startGame(sp) {
+function startGame(sp, fromJournal = false) {
   if (P.m) scene.remove(P.m.root);
   P.rider = null;
   P.sp = sp; P.s = SPECIES[sp];
@@ -648,15 +650,17 @@ function startGame(sp) {
   const a = animalSave(sp);
   unlockWorlds(a, false);
   P.scale = scaleOf(a.level);
-  const p0 = spawnPointFor(sp);
-  Object.assign(P, { x: p0.x, y: p0.y, z: p0.z, vy: 0, yaw: 0, flying: false, dive: null, eatT: 0, dashT: 0, alive: true });
-  if (room && P.s.type !== 'water') { P.x += rand(-5, 5); P.z += rand(-3, 3); P.y = heightAt(P.x, P.z); } // friends don't spawn inside each other
-  P.maxHp = Math.round(P.s.hp * levelMult());
-  P.hp = P.maxHp; P.hunger = 85; P.thirst = 85; P.stamina = 100;
   adventure = world.farm ? adventures[sp] ?? null : null;
   adventure?.course.reset();
   flightScenery?.clearCrossing();
   adventurePaused = false;
+  const entry = fromJournal && !room ? adventure?.entry : null;
+  if (entry && adventure.progress.complete) adventure.course.replay();
+  const p0 = entry ? { ...entry, y: entry.y ?? heightAt(entry.x, entry.z) } : spawnPointFor(sp);
+  Object.assign(P, { x: p0.x, y: p0.y, z: p0.z, vy: 0, yaw: 0, flying: false, dive: null, eatT: 0, dashT: 0, alive: true });
+  if (room && P.s.type !== 'water') { P.x += rand(-5, 5); P.z += rand(-3, 3); P.y = heightAt(P.x, P.z); } // friends don't spawn inside each other
+  P.maxHp = Math.round(P.s.hp * levelMult());
+  P.hp = P.maxHp; P.hunger = 85; P.thirst = 85; P.stamina = 100;
   const firstTarget = adventureActive() ? adventure.course.target : null;
   if (firstTarget) P.yaw = Math.atan2(firstTarget.x - P.x, firstTarget.z - P.z);
   if (firstTarget && adventure.swim) camPitch = 0.10;
@@ -1181,10 +1185,10 @@ function drawMap(ctx, size, cx, cz, span, labels) {
     if (fx2 > 0 && fz2 > 0 && fx2 < size && fz2 < size) ctx.fillText(FOOD_ICON[f.kind][0], fx2, fz2);
   }
   if (adventureActive() && !searchingGrass()) {
-    const { course, flight, swim, search } = adventure;
+    const { course, flight, swim, search, dew } = adventure;
     const target = course.target;
     ctx.fillStyle = '#ffe082';
-    const icon = search ? '🌿' : swim ? '🦪' : flight ? '⭕' : course.stage === 'star' ? '⭐' : '🏁';
+    const icon = dew ? '💧' : search ? '🌿' : swim ? '🦪' : flight ? '⭕' : course.stage === 'star' ? '⭐' : '🏁';
     ctx.fillText(icon, clamp((target.x - ox) * k, 10, size - 10), clamp((target.z - oz) * k, 10, size - 10));
   }
   for (const p of peers.values()) {
@@ -1299,7 +1303,7 @@ try { room = JSON.parse(sessionStorage.getItem('as_room')); } catch { room = nul
 function saveRoom() {
   if (room) sessionStorage.setItem('as_room', JSON.stringify(room));
   else sessionStorage.removeItem('as_room');
-  if (adventure?.search) {
+  if (adventure?.solo) {
     syncAdventureTutorial();
     renderAdventure();
   }
@@ -2115,19 +2119,23 @@ const treasureProgress = (save.goldfishTreasure ||= {});
 const adventures = {
   horse: {
     species: 'horse', copy: 'farmRide', progress: farmRideProgress, course: createFarmRide(farmRideProgress),
-    gates: FARM_CHECKPOINTS.length, reward: 'farmCap', rewardLabel: 'farmRideCap',
+    gates: FARM_CHECKPOINTS.length, reward: 'farmCap', rewardLabel: 'farmRideCap', entry: { x: 17, z: -8 },
   },
   parrot: {
     species: 'parrot', copy: 'flight', progress: flightProgress, course: createFlightCourse(flightProgress),
-    gates: FLIGHT_RINGS.length, reward: 'flightGoggles', rewardLabel: 'flightGoggles', flight: true,
+    gates: FLIGHT_RINGS.length, reward: 'flightGoggles', rewardLabel: 'flightGoggles', entry: { x: 0, z: 4 }, flight: true,
   },
   goldfish: {
     species: 'goldfish', copy: 'swim', progress: treasureProgress, course: createTreasureSwim(treasureProgress),
-    gates: LAKE_PEARLS.length, reward: 'pearlCrown', rewardLabel: 'swimCrown', swim: true,
+    gates: LAKE_PEARLS.length, reward: 'pearlCrown', rewardLabel: 'swimCrown', entry: { x: 35, y: -1.6, z: 24 }, swim: true,
+  },
+  snail: {
+    species: 'snail', copy: 'dewTrail', progress: (save.dewTrail ||= {}), course: createDewTrail(save.dewTrail),
+    gates: DEW_DROPS.length, reward: 'leafCap', rewardLabel: 'dewTrailCap', entry: { x: 17, z: 8 }, dew: true, solo: true,
   },
   snake: {
     species: 'snake', copy: 'snakeSearch', progress: (save.snakeSearch ||= {}), course: createSnakeSearch(save.snakeSearch),
-    gates: SNAKE_HIDEOUTS.length, reward: 'fernCrown', rewardLabel: 'snakeSearchCrown', search: true,
+    gates: SNAKE_HIDEOUTS.length, reward: 'fernCrown', rewardLabel: 'snakeSearchCrown', entry: { x: 7, z: 3 }, search: true, solo: true,
   },
 };
 let adventure = null;
@@ -2148,10 +2156,11 @@ const flightScenery = world.farm ? createFlightScenery(reducedMotion) : null;
 const swimScenery = world.farm ? createTreasureScenery(heightAt) : null;
 const snakeScenery = world.farm ? createSnakeSearchScenery(heightAt, reducedMotion,
   textSprite('🌿', '#35552a', '#fff', 2.6), textSprite('🐞', '#923e29', '#fff', 1.6)) : null;
-if (world.farm) scene.add(farmRideMarker, flightScenery.root, flightScenery.feedback, swimScenery.root, snakeScenery.root);
+const dewScenery = world.farm ? createDewScenery(heightAt, reducedMotion, textSprite('🍃', '#35552a', '#fff', 2.6)) : null;
+if (world.farm) scene.add(farmRideMarker, flightScenery.root, flightScenery.feedback, swimScenery.root, snakeScenery.root, dewScenery.root);
 
 function adventureAvailable() {
-  return !!adventure && P.alive && !(adventure.search && room);
+  return !!adventure && P.alive && !(adventure.solo && room);
 }
 
 function adventureActive() {
@@ -2183,10 +2192,11 @@ function renderAdventure() {
   quests.classList.toggle('farm-complete', completed);
   if (available) quests.dataset.adventure = adventure.species;
   else delete quests.dataset.adventure;
-  farmRideMarker.visible = active && !adventure.flight && !adventure.swim && !adventure.search;
+  farmRideMarker.visible = active && adventure.species === 'horse';
   if (flightScenery) flightScenery.root.visible = active && adventure.flight === true;
   if (swimScenery) swimScenery.root.visible = active && adventure.swim === true;
   if (snakeScenery) snakeScenery.root.visible = active && adventure.search === true;
+  if (dewScenery) dewScenery.root.visible = active && adventure.dew === true;
   if (!available) return;
   const { course, copy, gates, progress } = adventure;
   const result = completed ? course.result : null;
@@ -2210,7 +2220,7 @@ function renderAdventure() {
 
 function updateAdventure(dt, previous) {
   if (!adventureActive()) return;
-  const { course, copy, flight, swim, search, reward, progress } = adventure;
+  const { course, copy, flight, swim, search, dew, reward, progress } = adventure;
   const crossedRing = flight && course.stage === 'course' ? course.target : null;
   const event = course.update(P, dt, previous);
   if (event && crossedRing) flightScenery.markCrossing(crossedRing, time);
@@ -2231,11 +2241,11 @@ function updateAdventure(dt, previous) {
     if (event === 'record') persist();
     toast(t(event === 'record' ? 'farmRideRecord' : 'farmRideFinish', { s: course.elapsed.toFixed(1) }), 'discover');
     syncAdventureTutorial();
-  } else if (search && event === 'gate') {
+  } else if ((search || dew) && event === 'gate') {
     if (!progress.complete) persist();
-    toast(t('snakeSearchFound', { i: course.gate }), 'discover');
+    toast(t(`${copy}Found`, { i: course.gate }), 'discover');
   } else if (event === 'complete') {
-    toast(t('snakeSearchAllFound'), 'discover');
+    toast(t(`${copy}AllFound`), 'discover');
     syncAdventureTutorial();
   } else if (event) sfx((swim || flight) && event === 'gate' ? 'discover' : 'click');
   if (event) renderAdventure();
@@ -2267,6 +2277,8 @@ function updateAdventure(dt, previous) {
   if (detailsEl.textContent !== details) detailsEl.textContent = details;
   if (search) {
     snakeScenery.update(target, searchingGrass(), P, distance, time);
+  } else if (dew) {
+    dewScenery.update(target, course.stage === 'course', time);
   } else if (swim) {
     swimScenery.update(target, P, time);
   } else if (flight) {
@@ -2311,7 +2323,7 @@ $('farmRideReward').addEventListener('click', () => {
 });
 
 // ================= screens: start, shop, worlds =================
-const SCREENS = ['start', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen', 'friends', 'switcher', 'customize'];
+const SCREENS = ['start', 'journal', 'menu', 'dead', 'bigmap', 'shop', 'worlds', 'feedbackScreen', 'friends', 'switcher', 'customize'];
 function showScreen(id) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
   $('soundBtn2').textContent = `${isMuted() ? '🔇' : '🔊'} ${t('sound')}`;
@@ -2331,6 +2343,11 @@ const starterActions = { horse: 'starterHorse', parrot: 'starterParrot', goldfis
 
 function starterPicture(sp) {
   return `<img class="adventure-card-picture" width="680" height="500" alt="" src="${import.meta.env.BASE_URL}adventures/${sp}.webp">`;
+}
+
+function adventurePicture(sp) {
+  if (starterActions[sp]) return starterPicture(sp);
+  return `<span class="meadow-adventure-picture" aria-hidden="true">${SPECIES[sp].emoji} <span>${sp === 'snail' ? '💧' : '🐞'}</span></span>`;
 }
 
 function starterCard(sp) {
@@ -2354,6 +2371,7 @@ function renderStart() {
     option.checked = (option.value === 'relaxed') === relaxed;
   }
   $('playModeDetail').textContent = t(relaxed ? 'playModeRelaxedDetail' : 'playModeSurvivalDetail');
+  $('journalBtn').classList.toggle('hidden', !!room);
   const box = $('cards');
   box.innerHTML = '';
   const featured = Object.keys(starterActions);
@@ -2371,11 +2389,56 @@ function renderStart() {
   $('soundBtn').textContent = isMuted() ? '🔇' : '🔊';
 }
 
+function openJournal(focusSpecies) {
+  if (room) return;
+  mode = 'journal';
+  showScreen('journal');
+  renderJournal();
+  if (focusSpecies) $('journalCards').querySelector(`[data-species="${focusSpecies}"]`)?.focus();
+}
+
+function renderJournal() {
+  const cards = $('journalCards');
+  cards.replaceChildren();
+  for (const { species, copy, progress, reward, rewardLabel, gates } of Object.values(adventures)) {
+    const owned = save.owned.includes(species);
+    const animal = SPECIES[species];
+    const title = t(`${copy}Title`);
+    let status = t('journalUnstarted');
+    if (progress.complete) status = t('journalFinished');
+    else if (Number.isInteger(progress.gates)) status = t('journalProgress', { i: clamp(progress.gates, 0, gates), n: gates });
+    else if (progress.star) status = t('journalOngoing');
+    const action = !owned ? t('journalUnlock', { n: animal.price })
+      : t(progress.complete ? 'journalReplay' : progress.star ? 'journalContinue' : 'journalStart');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'journal-card';
+    button.dataset.species = species;
+    button.innerHTML = `${adventurePicture(species)}
+      <span class="journal-copy">
+        <span class="journal-name">${title}</span>
+        <span>${t(`${copy}Summary`)}</span>
+        <span class="journal-reward">${ACC_ICON[reward]} ${t(rewardLabel)} · ${status}</span>
+        <span class="journal-action">${action}</span>
+      </span>`;
+    button.addEventListener('click', () => {
+      sfx('click');
+      if (owned) travel(species, 'grassland', true);
+      else openShop(species);
+    });
+    cards.append(button);
+  }
+}
+
 let shopFilter = 'all';
-function openShop() {
+let journalShopSpecies = null;
+function openShop(journalSpecies = null) {
+  journalShopSpecies = journalSpecies;
+  if (journalSpecies) shopFilter = SPECIES[journalSpecies].type;
   mode = 'shop';
   showScreen('shop');
   renderShop();
+  if (journalSpecies) $('shopCards').querySelector(`[data-species="${journalSpecies}"]`)?.focus();
 }
 function renderShop() {
   $('shopCoins').textContent = save.coins;
@@ -2388,6 +2451,7 @@ function renderShop() {
     const owned = save.owned.includes(sp);
     const stats = `❤️ ${s.hp} · ⚔️ ${s.atk}`;
     const b = animalCard(sp, `${stats}<br><b class="${owned ? 'own' : save.coins >= s.price ? 'can' : 'cant'}">${owned ? t('owned') : `🪙 ${s.price}`}</b>`);
+    b.dataset.species = sp;
     b.addEventListener('click', () => {
       if (owned) { sfx('click'); openWorlds(sp); return; }
       if (save.coins < s.price) { toast(t('notEnough', { n: s.price - save.coins })); return; }
@@ -2395,7 +2459,8 @@ function renderShop() {
       save.owned.push(sp);
       persist();
       toast(t('bought', { name: nameOf(s) }), 'buy');
-      renderShop();
+      if (sp === journalShopSpecies) openJournal(sp);
+      else renderShop();
     });
     box.appendChild(b);
   }
@@ -2423,10 +2488,7 @@ function openWorlds(sp) {
       const action = progress.complete ? 'starterReturn' : progress.star ? 'starterContinue' : 'starterEnter';
       b.classList.add('world-adventure');
       b.dataset.species = sp;
-      const picture = featured.search
-        ? '<span class="snake-adventure-picture" aria-hidden="true">🐍 <span>🐞</span></span>'
-        : starterPicture(sp);
-      b.innerHTML = `${picture}
+      b.innerHTML = `${adventurePicture(sp)}
         <span class="world-adventure-copy">
           <span class="world-adventure-name">${nameOf(w)}${a.homes[id] ? ' · 🏠 ✓' : ''}</span>
           <span class="name">${t(`${copy}Title`)}</span>
@@ -2451,10 +2513,10 @@ function openWorlds(sp) {
   }
 }
 
-function travel(sp, biome) {
-  if (biome === B.id) { startGame(sp); return; }
+function travel(sp, biome, fromJournal = false) {
+  if (biome === B.id) { startGame(sp, fromJournal); return; }
   persist();
-  sessionStorage.setItem('as_go', JSON.stringify({ sp, biome }));
+  sessionStorage.setItem('as_go', JSON.stringify({ sp, biome, fromJournal }));
   $('loading').classList.remove('hidden');
   setTimeout(() => location.reload(), 50);
 }
@@ -2477,6 +2539,7 @@ function refreshLang() {
   renderAdventure();
   renderFriends();
   renderStart();
+  if (mode === 'journal') renderJournal();
   if (mode === 'shop') renderShop();
   if (mode === 'worlds') openWorlds(worldsFor);
   if (P.sp) {
@@ -2631,7 +2694,9 @@ $('voiceBtn').addEventListener('click', async () => {
 bindHold('talkBtn', () => setTalking(true), () => setTalking(false));
 document.querySelectorAll('#emotes button').forEach((b) => b.addEventListener('click', () => sendEmote(b.dataset.k)));
 $('shopBtn').addEventListener('click', () => { sfx('click'); openShop(); });
-$('shopBack').addEventListener('click', goTitle);
+$('shopBack').addEventListener('click', () => { if (journalShopSpecies) openJournal(journalShopSpecies); else goTitle(); });
+$('journalBtn').addEventListener('click', () => { sfx('click'); openJournal(); });
+$('journalBack').addEventListener('click', goTitle);
 $('worldsBack').addEventListener('click', () => { if (P.sp) { mode = 'menu'; showScreen('menu'); } else goTitle(); });
 $('soundBtn').addEventListener('click', toggleSound);
 let fbFrom = 'start';
@@ -2730,7 +2795,7 @@ if (room?.code) joinRoom(room.code, (ok) => { if (ok && room.host && P.sp) setRo
   }
 }
 updateNetBadge();
-if (pending?.sp && save.owned.includes(pending.sp)) startGame(pending.sp);
+if (pending?.sp && save.owned.includes(pending.sp)) startGame(pending.sp, pending.fromJournal === true);
 else goTitle();
 $('loading').classList.add('hidden');
 

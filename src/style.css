@@ -310,6 +310,7 @@ html, body, #hud, canvas { touch-action: none; }
 #quests.farm-active[data-adventure="parrot"] { --trail-accent: #e36a42; }
 #quests.farm-active[data-adventure="goldfish"] { --trail-accent: #38aebb; }
 #quests.farm-active[data-adventure="snake"] { --trail-accent: #6b9b49; }
+#quests.farm-active[data-adventure="snail"] { --trail-accent: #559ca7; }
 #quests.farm-active #farmRide b { color: #492719; }
 #quests.farm-active #farmRideArrow { color: #8a4b09; }
 #quests.farm-active #farmRideDetails { color: #594636; }
@@ -442,7 +443,8 @@ html, body, #hud, canvas { touch-action: none; }
 #worldCards .world-adventure[data-species="parrot"] { --trail-bg: #fce4d6; --trail-ink: #843a21; }
 #worldCards .world-adventure[data-species="goldfish"] { --trail-bg: #d9f2ef; --trail-ink: #175b66; }
 #worldCards .world-adventure[data-species="snake"] { --trail-bg: #e8f2d5; --trail-ink: #325b31; }
-.snake-adventure-picture {
+#worldCards .world-adventure[data-species="snail"] { --trail-bg: #e1f2eb; --trail-ink: #245e56; }
+.meadow-adventure-picture {
   display: grid;
   justify-content: center;
   align-content: center;
@@ -452,7 +454,40 @@ html, body, #hud, canvas { touch-action: none; }
   background: radial-gradient(ellipse at 50% 22%, #e9f0a5, #bad486 72%, #a8c578);
   font-size: clamp(31px, 6vw, 59px);
 }
-.snake-adventure-picture span { font-size: 0.43em; }
+.meadow-adventure-picture span { font-size: 0.43em; }
+
+#journalBtn.wide { min-height: 44px; margin-bottom: 4px; background: #2d5a47; }
+#journal .panel {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  color: #274032;
+  background: #fbf4df;
+}
+#journal h1 { margin: 0 84px 15px; line-height: 1.13; font-size: clamp(22px, 4.3vw, 32px); }
+#journalCards { display: grid; gap: 8px; }
+.journal-card {
+  display: grid;
+  grid-template-columns: minmax(72px, .32fr) minmax(0, 1fr);
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  border-radius: 14px;
+  border: 1px solid #d4dac3;
+  background: #fffff4;
+  color: #314e3a;
+}
+.journal-card :is(.adventure-card-picture, .meadow-adventure-picture) { width: 100%; height: 100%; min-height: 83px; object-fit: cover; }
+.journal-copy { display: grid; justify-items: start; gap: 3px; padding: 7px 10px; font-size: 13px; line-height: 1.22; }
+.journal-name { color: #244135; font-size: 16px; font-weight: 800; }
+.journal-reward { color: #5a6f4e; font-size: 12px; }
+.journal-action { color: #20533e; border-radius: 6px; background: #e4efd7; padding: 4px 7px; font-weight: 800; }
+.journal-card:focus-visible, #shopCards .card:focus-visible { outline: 3px solid #286a78; outline-offset: 1px; }
+@media (max-width: 490px) {
+  #journal .panel { padding: 14px 12px; }
+  #journal h1 { margin: 37px 4px 10px; }
+  .journal-name { font-size: 15px; }
+}
 #worldCards .world-adventure:focus-visible { outline: 3px solid #286a78; outline-offset: 3px; }
 #worldCards .world-adventure .adventure-card-picture { width: 100%; height: 100%; min-height: 115px; }
 .world-adventure-copy { display: grid; align-content: center; justify-items: start; gap: 9px; padding: 12px 16px; }
