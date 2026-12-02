@@ -1,5 +1,5 @@
 // Shares ordered checkpoints, first completion, and local records across adventures.
-export function createCourse(progress, start, checkpoints, reached) {
+export function createCourse(progress, start, checkpoints, reached, { timedReplay = true, saveGates = false } = {}) {
   let stage;
   let gate;
   let elapsed;
@@ -8,7 +8,8 @@ export function createCourse(progress, start, checkpoints, reached) {
 
   function reset() {
     stage = progress.complete ? 'done' : progress.star ? 'course' : 'star';
-    gate = 0;
+    gate = stage === 'course' && saveGates && Number.isInteger(progress.gates)
+      ? Math.max(0, Math.min(progress.gates, checkpoints.length - 1)) : 0;
     elapsed = 0;
     timed = false;
     result = null;
@@ -32,24 +33,29 @@ export function createCourse(progress, start, checkpoints, reached) {
     replay() {
       if (stage !== 'done') return;
       reset();
-      timed = true;
+      timed = timedReplay;
       stage = 'ready';
     },
     update(player, dt, previous) {
       if (stage === 'course' && timed) elapsed += dt;
       const target = currentTarget();
       if (!target || !reached(target, player, previous)) return;
-      if (stage === 'star' || stage === 'ready') {
+      if (stage === 'ready') {
         stage = 'course';
-        if (timed) return 'go';
+        return 'go';
+      }
+      if (stage === 'star') {
+        stage = 'course';
         progress.star = true;
         return 'star';
       }
       gate++;
+      if (saveGates && !progress.complete) progress.gates = gate;
       if (gate < checkpoints.length) return 'gate';
       stage = 'done';
+      const firstFinish = !progress.complete;
       progress.complete = true;
-      if (!timed) return 'reward';
+      if (!timed) return firstFinish ? 'reward' : 'complete';
       const ms = Math.max(1, Math.round(elapsed * 1000));
       const newBest = !progress.bestMs || ms < progress.bestMs;
       result = { ms, newBest };
