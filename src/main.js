@@ -988,7 +988,7 @@ function updatePlayer(dt) {
     }
     // footsteps
     P.stepD += P.speedNow * dt;
-    if (P.stepD > 0.9 + P.scale * s.radius) { P.stepD = 0; if (!P.inWater) sfx('step', Math.min(1, 0.4 + s.radius)); }
+    if (P.stepD > 0.9 + P.scale * s.radius) { P.stepD = 0; if (!P.inWater && m.kind !== 'snake') sfx('step', Math.min(1, 0.4 + s.radius)); }
   }
   if (P.inWater !== wasInWater && s.type !== 'water') sfx('splash', 0.6);
 
