@@ -21,6 +21,12 @@
       <div class="row"><span>⚡</span><div class="bar stam"><i id="stamBar"></i></div></div>
     </div>
     <div id="quests">
+      <div id="coopPanel" class="hidden">
+        <b data-i18n="flagTitle"></b>
+        <p id="coopStep" aria-live="polite"></p>
+        <b id="coopCount" aria-live="polite"></b>
+        <button id="coopStart" type="button" class="hidden" data-i18n="flagStart"></button>
+      </div>
       <div id="farmRide" class="hidden">
         <b id="adventureTitle"></b>
         <p id="farmRideStep" aria-live="polite"></p>
@@ -112,6 +118,7 @@
     <div class="panel">
       <button id="journalBack" class="backBtn" type="button" data-i18n="back"></button>
       <h1 data-i18n="journalTitle"></h1>
+      <p id="journalCoopBadge" class="hidden" data-i18n="flagBadge"></p>
       <div id="journalCards"></div>
     </div>
   </div>
@@ -162,6 +169,7 @@
         <p class="note" id="pvpNote"></p>
         <p class="sub" id="roomWorld"></p>
         <div id="roomPlayers"></div>
+        <p class="note" data-i18n="flagRoomTip"></p>
         <button id="roomPlayBtn" class="wide"></button>
         <button id="leaveRoomBtn" class="wide gray" data-i18n="leaveRoom"></button>
       </div>

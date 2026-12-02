@@ -264,6 +264,15 @@ html, body, #hud, canvas { touch-action: none; }
 #quests:has(#farmRide:not(.hidden)) { z-index: 1; }
 #quests.farm-active #questHead, #quests.farm-active #questList { display: none; }
 #farmRide { padding: 5px 2px; line-height: 1.3; }
+#coopPanel { padding: 6px 3px; line-height: 1.3; }
+#coopStep { margin: 5px 0; }
+#coopCount { display: block; color: #ffe697; }
+#coopStart { min-height: 44px; margin-top: 6px; padding: 6px 9px; border-radius: 9px; background: #f9df92; color: #342815; font-weight: 800; }
+#coopStart:disabled { opacity: .55; cursor: default; }
+#quests.coop-active { background: #fff1d7; color: #40331e; border-left: 4px solid #cb8344; }
+#quests.coop-active #coopCount { color: #864c1c; }
+#quests.coop-active #questHead, #quests.coop-active #questList { display: none; }
+#journalCoopBadge { color: #315747; background: #e2efd9; padding: 7px 10px; border-radius: 9px; font-weight: 800; }
 #farmRide b, #farmRideArrow { color: #ffe082; }
 #farmRideStep { margin: 5px 0; }
 #farmRideArrow { display: inline-block; }
