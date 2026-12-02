@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FLIGHT_RINGS, FLIGHT_RING_RADIUS as radius, FLIGHT_START } from './flight-course.js';
+import { FLIGHT_ROUTE } from './flight-course.js';
 
 function hoop(radius, thickness, material) {
   return new THREE.Mesh(new THREE.TorusGeometry(radius, thickness, 8, 64), material);
@@ -19,16 +19,17 @@ function glintGeometry() {
   return new THREE.ShapeGeometry(sparkle);
 }
 
-export function createFlightScenery(reducedMotion) {
+export function createFlightScenery(reducedMotion, { start, rings, radius } = FLIGHT_ROUTE, advanced = false) {
   const root = new THREE.Group();
   root.visible = false;
   const targetRing = new THREE.Group();
   const gold = new THREE.MeshStandardMaterial({
-    color: 0xfbb633, roughness: 0.38, metalness: 0.22, emissive: 0xd57513, emissiveIntensity: 0.38,
+    color: advanced ? 0x6acde8 : 0xfbb633, roughness: 0.38, metalness: 0.22,
+    emissive: advanced ? 0x227ca6 : 0xd57513, emissiveIntensity: 0.38,
   });
-  const edge = new THREE.MeshBasicMaterial({ color: 0xffdf7d });
+  const edge = new THREE.MeshBasicMaterial({ color: advanced ? 0xc0f6ff : 0xffdf7d });
   const glow = new THREE.MeshBasicMaterial({
-    color: 0xffc861, transparent: true, opacity: 0.18, depthWrite: false,
+    color: advanced ? 0x87e2ff : 0xffc861, transparent: true, opacity: 0.18, depthWrite: false,
   });
 
   // Keep the visible opening aligned with the scored crossing plane.
@@ -111,7 +112,7 @@ export function createFlightScenery(reducedMotion) {
   const previewMaterial = new THREE.MeshBasicMaterial({
     color: 0xa9e9f1, transparent: true, opacity: 0.38, depthWrite: false,
   });
-  const previews = FLIGHT_RINGS.map(({ x, y, z, yaw }) => {
+  const previews = rings.map(({ x, y, z, yaw }) => {
     const ring = new THREE.Mesh(previewGeometry, previewMaterial);
     ring.position.set(x, y, z);
     ring.rotation.y = yaw;
@@ -130,7 +131,7 @@ export function createFlightScenery(reducedMotion) {
   function update(target, time) {
     if (target !== previousTarget) {
       previousTarget = target;
-      const index = FLIGHT_RINGS.indexOf(target);
+      const index = rings.indexOf(target);
       const atBeacon = index < 0;
       targetRing.visible = !atBeacon;
       beacon.visible = atBeacon;
@@ -140,7 +141,7 @@ export function createFlightScenery(reducedMotion) {
       else {
         targetRing.position.set(target.x, target.y, target.z);
         targetRing.rotation.y = target.yaw;
-        const from = FLIGHT_RINGS[index - 1] || FLIGHT_START;
+        const from = rings[index - 1] || start;
         const sideX = Math.cos(target.yaw);
         const sideZ = -Math.sin(target.yaw);
         for (let i = 0; i < trail.count; i++) {

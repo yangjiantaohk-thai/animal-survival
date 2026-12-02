@@ -14,7 +14,7 @@ import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommended
 import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS, FARM_STAR } from './farm-ride.js';
 import { createCoursePennants } from './farm-art.js';
 import { createStorybookSky } from './storybook-sky.js';
-import { createFlightCourse, FLIGHT_RINGS } from './flight-course.js';
+import { createFlightCourse, FLIGHT_RINGS, SKY_CHALLENGE_ROUTE } from './flight-course.js';
 import { createFlightScenery } from './flight-art.js';
 import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS } from './fish-treasure.js';
 import { createTreasureScenery } from './treasure-art.js';
@@ -637,7 +637,7 @@ function setRider(on) {
   persist();
   $('btnRider').classList.toggle('pressed', !!P.rider);
 }
-function startGame(sp, fromJournal = false) {
+function startGame(sp, journalRoute = null) {
   if (P.m) scene.remove(P.m.root);
   P.rider = null;
   P.sp = sp; P.s = SPECIES[sp];
@@ -651,10 +651,13 @@ function startGame(sp, fromJournal = false) {
   unlockWorlds(a, false);
   P.scale = scaleOf(a.level);
   adventure = world.farm ? adventures[sp] ?? null : null;
+  const selected = !room && world.farm && typeof journalRoute === 'string' && Object.hasOwn(adventures, journalRoute)
+    ? adventures[journalRoute] : null;
+  const entry = selected?.species === sp && (!selected.requires || selected.requires.complete) ? selected.entry : null;
+  if (entry) adventure = selected;
   adventure?.course.reset();
-  flightScenery?.clearCrossing();
+  activeFlightScenery()?.clearCrossing();
   adventurePaused = false;
-  const entry = fromJournal && !room ? adventure?.entry : null;
   if (entry && adventure.progress.complete) adventure.course.replay();
   const p0 = entry ? { ...entry, y: entry.y ?? heightAt(entry.x, entry.z) } : spawnPointFor(sp);
   Object.assign(P, { x: p0.x, y: p0.y, z: p0.z, vy: 0, yaw: 0, flying: false, dive: null, eatT: 0, dashT: 0, alive: true });
@@ -1303,8 +1306,8 @@ try { room = JSON.parse(sessionStorage.getItem('as_room')); } catch { room = nul
 function saveRoom() {
   if (room) sessionStorage.setItem('as_room', JSON.stringify(room));
   else sessionStorage.removeItem('as_room');
-  if (adventure?.solo) {
-    syncAdventureTutorial();
+  if (adventure?.solo || adventure === adventures.parrot) {
+    if (adventure.solo) syncAdventureTutorial();
     renderAdventure();
   }
 }
@@ -2125,6 +2128,12 @@ const adventures = {
     species: 'parrot', copy: 'flight', progress: flightProgress, course: createFlightCourse(flightProgress),
     gates: FLIGHT_RINGS.length, reward: 'flightGoggles', rewardLabel: 'flightGoggles', entry: { x: 0, z: 4 }, flight: true,
   },
+  skyChallenge: {
+    species: 'parrot', copy: 'skyChallenge', progress: (save.skyChallenge ||= {}),
+    course: createFlightCourse(save.skyChallenge, SKY_CHALLENGE_ROUTE),
+    gates: SKY_CHALLENGE_ROUTE.rings.length, rewardIcon: '🏅', rewardLabel: 'skyChallengeBadge',
+    entry: { x: 0, z: 4 }, flight: true, advanced: true, solo: true, requires: flightProgress,
+  },
   goldfish: {
     species: 'goldfish', copy: 'swim', progress: treasureProgress, course: createTreasureSwim(treasureProgress),
     gates: LAKE_PEARLS.length, reward: 'pearlCrown', rewardLabel: 'swimCrown', entry: { x: 35, y: -1.6, z: 24 }, swim: true,
@@ -2153,11 +2162,17 @@ const farmPennants = createCoursePennants();
 farmRideMarker.add(farmRideStar, farmRideFlag, farmPennants.root);
 farmRideMarker.visible = false;
 const flightScenery = world.farm ? createFlightScenery(reducedMotion) : null;
+const skyScenery = world.farm ? createFlightScenery(reducedMotion, SKY_CHALLENGE_ROUTE, true) : null;
 const swimScenery = world.farm ? createTreasureScenery(heightAt) : null;
 const snakeScenery = world.farm ? createSnakeSearchScenery(heightAt, reducedMotion,
   textSprite('🌿', '#35552a', '#fff', 2.6), textSprite('🐞', '#923e29', '#fff', 1.6)) : null;
 const dewScenery = world.farm ? createDewScenery(heightAt, reducedMotion, textSprite('🍃', '#35552a', '#fff', 2.6)) : null;
-if (world.farm) scene.add(farmRideMarker, flightScenery.root, flightScenery.feedback, swimScenery.root, snakeScenery.root, dewScenery.root);
+if (world.farm) scene.add(farmRideMarker, flightScenery.root, flightScenery.feedback, skyScenery.root, skyScenery.feedback,
+  swimScenery.root, snakeScenery.root, dewScenery.root);
+
+function activeFlightScenery() {
+  return adventure?.advanced ? skyScenery : flightScenery;
+}
 
 function adventureAvailable() {
   return !!adventure && P.alive && !(adventure.solo && room);
@@ -2193,7 +2208,8 @@ function renderAdventure() {
   if (available) quests.dataset.adventure = adventure.species;
   else delete quests.dataset.adventure;
   farmRideMarker.visible = active && adventure.species === 'horse';
-  if (flightScenery) flightScenery.root.visible = active && adventure.flight === true;
+  if (flightScenery) flightScenery.root.visible = active && adventure.flight === true && !adventure.advanced;
+  if (skyScenery) skyScenery.root.visible = active && adventure.advanced === true;
   if (swimScenery) swimScenery.root.visible = active && adventure.swim === true;
   if (snakeScenery) snakeScenery.root.visible = active && adventure.search === true;
   if (dewScenery) dewScenery.root.visible = active && adventure.dew === true;
@@ -2213,7 +2229,8 @@ function renderAdventure() {
   $('farmRideResult').classList.toggle('hidden', !result);
   $('farmRideResult').textContent = result ? t('adventureRunTime', { s: (result.ms / 1000).toFixed(1) }) : '';
   $('farmRideInfo').classList.toggle('hidden', !active && !progress.bestMs);
-  $('farmRideReward').classList.toggle('hidden', !completed);
+  $('farmRideReward').classList.toggle('hidden', !completed || !adventure.reward);
+  $('flightNext').classList.toggle('hidden', !completed || adventure !== adventures.parrot || !!room);
   $('farmRideDetails').textContent = !active && progress.bestMs
     ? t('farmRideBest', { s: (progress.bestMs / 1000).toFixed(1) }) : '';
 }
@@ -2223,16 +2240,18 @@ function updateAdventure(dt, previous) {
   const { course, copy, flight, swim, search, dew, reward, progress } = adventure;
   const crossedRing = flight && course.stage === 'course' ? course.target : null;
   const event = course.update(P, dt, previous);
-  if (event && crossedRing) flightScenery.markCrossing(crossedRing, time);
+  if (event && crossedRing) activeFlightScenery().markCrossing(crossedRing, time);
   if (event === 'star') {
     save.coins += 10;
     persist();
     toast(t(`${copy}StarFound`), 'discover');
   } else if (event === 'reward') {
-    const custom = (save.custom[P.sp] ||= { color: null, acc: 'none' });
-    if (!custom.acc || custom.acc === 'none') {
-      custom.acc = reward;
-      applyCustom(P.m, custom, accSize(P.s));
+    if (reward) {
+      const custom = (save.custom[P.sp] ||= { color: null, acc: 'none' });
+      if (!custom.acc || custom.acc === 'none') {
+        custom.acc = reward;
+        applyCustom(P.m, custom, accSize(P.s));
+      }
     }
     persist();
     toast(t(`${copy}Reward`), 'level');
@@ -2282,7 +2301,7 @@ function updateAdventure(dt, previous) {
   } else if (swim) {
     swimScenery.update(target, P, time);
   } else if (flight) {
-    flightScenery.update(target, time);
+    activeFlightScenery().update(target, time);
   } else {
     farmRideMarker.position.set(x, heightAt(x, z) + 0.22, z);
     farmRideStar.visible = course.stage === 'star';
@@ -2301,7 +2320,7 @@ $('farmRideAction').addEventListener('click', () => {
   if (mode !== 'play' || !adventureAvailable()) return;
   if (adventureActive()) {
     adventure.course.reset();
-    flightScenery?.clearCrossing();
+    activeFlightScenery()?.clearCrossing();
     adventurePaused = true;
   } else {
     adventurePaused = false;
@@ -2312,13 +2331,20 @@ $('farmRideAction').addEventListener('click', () => {
 });
 
 $('farmRideReward').addEventListener('click', () => {
-  if (mode !== 'play' || !adventureAvailable() || !adventure.progress.complete) return;
+  if (mode !== 'play' || !adventureAvailable() || !adventure.progress.complete || !adventure.reward) return;
   sfx('click');
   openCustomize();
   const reward = $('cuAcc').querySelector(`[data-accessory="${adventure.reward}"]`);
   if (reward) {
     reward.classList.add('reward-highlight');
     reward.focus();
+  }
+});
+
+$('flightNext').addEventListener('click', () => {
+  if (mode === 'play' && P.alive && !room && adventure === adventures.parrot && flightProgress.complete) {
+    sfx('click');
+    travel('parrot', 'grassland', 'skyChallenge');
   }
 });
 
@@ -2400,7 +2426,7 @@ function openJournal(focusSpecies) {
 function renderJournal() {
   const cards = $('journalCards');
   cards.replaceChildren();
-  for (const { species, copy, progress, reward, rewardLabel, gates } of Object.values(adventures)) {
+  for (const [key, { species, copy, progress, reward, rewardIcon, rewardLabel, gates, requires }] of Object.entries(adventures)) {
     const owned = save.owned.includes(species);
     const animal = SPECIES[species];
     const title = t(`${copy}Title`);
@@ -2408,22 +2434,25 @@ function renderJournal() {
     if (progress.complete) status = t('journalFinished');
     else if (Number.isInteger(progress.gates)) status = t('journalProgress', { i: clamp(progress.gates, 0, gates), n: gates });
     else if (progress.star) status = t('journalOngoing');
-    const action = !owned ? t('journalUnlock', { n: animal.price })
+    const locked = requires && !requires.complete;
+    const action = locked ? t('skyChallengeUnlock') : !owned ? t('journalUnlock', { n: animal.price })
       : t(progress.complete ? 'journalReplay' : progress.star ? 'journalContinue' : 'journalStart');
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'journal-card';
     button.dataset.species = species;
+    button.dataset.route = key;
     button.innerHTML = `${adventurePicture(species)}
       <span class="journal-copy">
         <span class="journal-name">${title}</span>
         <span>${t(`${copy}Summary`)}</span>
-        <span class="journal-reward">${ACC_ICON[reward]} ${t(rewardLabel)} · ${status}</span>
+        <span class="journal-reward">${rewardIcon ?? ACC_ICON[reward]} ${t(rewardLabel)} · ${status}</span>
         <span class="journal-action">${action}</span>
       </span>`;
     button.addEventListener('click', () => {
       sfx('click');
-      if (owned) travel(species, 'grassland', true);
+      if (locked) cards.querySelector('[data-route="parrot"]')?.focus();
+      else if (owned) travel(species, 'grassland', key);
       else openShop(species);
     });
     cards.append(button);
@@ -2513,10 +2542,10 @@ function openWorlds(sp) {
   }
 }
 
-function travel(sp, biome, fromJournal = false) {
-  if (biome === B.id) { startGame(sp, fromJournal); return; }
+function travel(sp, biome, journalRoute = null) {
+  if (biome === B.id) { startGame(sp, journalRoute); return; }
   persist();
-  sessionStorage.setItem('as_go', JSON.stringify({ sp, biome, fromJournal }));
+  sessionStorage.setItem('as_go', JSON.stringify({ sp, biome, journalRoute }));
   $('loading').classList.remove('hidden');
   setTimeout(() => location.reload(), 50);
 }
@@ -2795,7 +2824,7 @@ if (room?.code) joinRoom(room.code, (ok) => { if (ok && room.host && P.sp) setRo
   }
 }
 updateNetBadge();
-if (pending?.sp && save.owned.includes(pending.sp)) startGame(pending.sp, pending.fromJournal === true);
+if (pending?.sp && save.owned.includes(pending.sp)) startGame(pending.sp, pending.journalRoute ?? (pending.fromJournal ? pending.sp : null));
 else goTitle();
 $('loading').classList.add('hidden');
 
@@ -2857,7 +2886,9 @@ function loop() {
   updatePeers(dt);
   updateFood(dt);
   updateCamera(dt);
-  flightScenery?.updateCrossing(time, P.sp === 'parrot' && P.alive && !adventurePaused && mode === 'play');
+  const showFlightFeedback = adventureAvailable() && !adventurePaused && mode === 'play' && adventure.flight;
+  flightScenery?.updateCrossing(time, showFlightFeedback && !adventure.advanced);
+  skyScenery?.updateCrossing(time, showFlightFeedback && adventure.advanced);
   updateFloaters(dt);
   renderer.render(scene, camera);
 }
