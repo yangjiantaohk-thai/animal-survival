@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { hasGltf, buildGltf, animateGltf } from './gltfModels.js';
 import { hasHuman, buildHumanPlayer, animateHumanPlayer } from './people.js';
+import { buildStorybookGoldfish } from './goldfish-model.js';
+import { createParrotPlumage } from './parrot-plumage.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -444,32 +446,52 @@ function bird(o) {
   if (o.face) part(G.body, skin(o.face, 'feather', true), [0, 0, 0.12 * S], [0.19 * S, 0.18 * S, 0.07 * S], head);
   const beak = glossy(o.beak);
   const bk = o.beakSize || 1;
-  part(G.cone, beak, [0, -0.01 * S, (0.2 + 0.08 * bk) * S], [0.075 * S * Math.sqrt(bk), 0.2 * S * bk, 0.07 * S * Math.sqrt(bk)], head, [Math.PI / 2 + 0.3, 0, 0]);
-  part(G.cone, beak, [0, -0.06 * S, (0.17 + 0.05 * bk) * S], [0.055 * S * Math.sqrt(bk), 0.13 * S * bk, 0.05 * S], head, [Math.PI / 2 + 0.05, 0, 0]);
-  if (o.hooked) part(G.sph, beak, [0, -0.06 * S, (0.2 + 0.1 * bk) * S], [0.06 * S, 0.09 * S, 0.07 * S], head);
+  if (o.storybook) {
+    const tip = plain(0x695145, 0.49);
+    part(G.sph, beak, [0, -0.02 * S, 0.22 * S], [0.10 * S, 0.09 * S, 0.095 * S], head, [-0.32, 0, 0]);
+    part(G.sph, tip, [0, -0.073 * S, 0.28 * S], [0.065 * S, 0.089 * S, 0.05 * S], head, [-0.48, 0, 0]);
+    const crest = skin(0xf96332, 'feather');
+    part(G.sph, crest, [0, 0.181 * S, -0.038 * S], [0.054 * S, 0.049 * S, 0.14 * S], head, [0.31, 0, 0]);
+  } else {
+    part(G.cone, beak, [0, -0.01 * S, (0.2 + 0.08 * bk) * S], [0.075 * S * Math.sqrt(bk), 0.2 * S * bk, 0.07 * S * Math.sqrt(bk)], head, [Math.PI / 2 + 0.3, 0, 0]);
+    part(G.cone, beak, [0, -0.06 * S, (0.17 + 0.05 * bk) * S], [0.055 * S * Math.sqrt(bk), 0.13 * S * bk, 0.05 * S], head, [Math.PI / 2 + 0.05, 0, 0]);
+    if (o.hooked) part(G.sph, beak, [0, -0.06 * S, (0.2 + 0.1 * bk) * S], [0.06 * S, 0.09 * S, 0.07 * S], head);
+  }
   if (o.eyePatch) for (const s of [-1, 1]) part(G.sph, plain(o.eyePatch, 0.6), [s * 0.14 * S, 0.04 * S, 0.08 * S], [0.07 * S, 0.08 * S, 0.06 * S], head);
-  eyePair(head, 0.155 * S, 0.05 * S, 0.08 * S, 0.042 * S, o.iris ?? 0x1a1208, o.iris ? 0x050505 : null, 1.2);
+  eyePair(head, 0.155 * S, 0.05 * S, 0.08 * S, (o.storybook ? 0.058 : 0.042) * S, o.iris ?? 0x1a1208, o.iris ? 0x050505 : null, 1.2);
+  if (o.storybook) {
+    const shine = new THREE.MeshBasicMaterial({ color: 0xfff8e2 });
+    for (const s of [-1, 1]) part(G.sph, shine, [s * 0.196 * S, 0.072 * S, 0.113 * S], [0.011 * S, 0.013 * S, 0.011 * S], head);
+  }
 
   // wings: shoulder (arm) + hand, with secondary and primary feathers
+  const plumage = o.storybook ? createParrotPlumage() : null;
   const mW = skin(o.wing, 'feather'), mT = skin(o.wingTip, 'feather');
+  const shoulderCover = skin(o.wing, 'feather', true);
+  const handCover = skin(o.wingTip, 'feather', true);
   const wings = [];
   for (const s of [-1, 1]) {
     const shoulder = new THREE.Group();
     shoulder.position.set(s * 0.24 * S, 0.12 * S, 0.1 * S);
     torso.add(shoulder);
-    part(G.body, skin(o.wing, 'feather', true), [s * 0.28 * S, 0, -0.05 * S], [0.32 * S, 0.05 * S, 0.2 * S], shoulder);
-    for (let k = 0; k < 5; k++) part(G.sph, mW, [s * (0.1 + 0.1 * k) * S, -0.01 * S, -0.26 * S], [0.055 * S, 0.012 * S, 0.22 * S], shoulder, [0, s * 0.1, 0]);
+    part(G.body, shoulderCover, [s * 0.28 * S, 0, -0.05 * S], [0.32 * S, 0.05 * S, 0.2 * S], shoulder);
     const hand = new THREE.Group();
     hand.position.set(s * 0.56 * S, 0, -0.02 * S);
     shoulder.add(hand);
-    part(G.body, skin(o.wingTip, 'feather', true), [s * 0.16 * S, 0, -0.02 * S], [0.2 * S, 0.035 * S, 0.13 * S], hand);
-    for (let k = 0; k < 6; k++) {
-      const len = (0.26 + k * 0.025) * S;
-      const f = new THREE.Group();
-      f.position.set(s * (0.08 + 0.055 * k) * S, -0.005 * S, -0.04 * S);
-      f.rotation.y = s * (0.55 - k * 0.16) + Math.PI * (s > 0 ? 0 : 0);
-      hand.add(f);
-      part(G.sph, mT, [s * len * 0.15, 0, -len * 0.5], [0.045 * S, 0.01 * S, len * 0.55], f);
+    part(G.body, handCover, [s * 0.16 * S, 0, -0.02 * S], [0.2 * S, 0.035 * S, 0.13 * S], hand);
+    if (plumage) {
+      shoulder.add(plumage.inner(s, S));
+      hand.add(plumage.outer(s, S));
+    } else {
+      for (let k = 0; k < 5; k++) part(G.sph, mW, [s * (0.1 + 0.1 * k) * S, -0.01 * S, -0.26 * S], [0.055 * S, 0.012 * S, 0.22 * S], shoulder, [0, s * 0.1, 0]);
+      for (let k = 0; k < 6; k++) {
+        const len = (0.26 + k * 0.025) * S;
+        const f = new THREE.Group();
+        f.position.set(s * (0.08 + 0.055 * k) * S, -0.005 * S, -0.04 * S);
+        f.rotation.y = s * (0.55 - k * 0.16);
+        hand.add(f);
+        part(G.sph, mT, [s * len * 0.15, 0, -len * 0.5], [0.045 * S, 0.01 * S, len * 0.55], f);
+      }
     }
     wings.push({ shoulder, hand, side: s });
   }
@@ -483,7 +505,8 @@ function bird(o) {
     const f = new THREE.Group();
     f.rotation.y = k * 0.07;
     tail.add(f);
-    part(G.sph, mTail, [0, 0, -o.tailLen * 0.5 * S], [0.05 * S, 0.012 * S, o.tailLen * 0.55 * S], f);
+    if (plumage) f.add(plumage.tail(k, S));
+    else part(G.sph, mTail, [0, 0, -o.tailLen * 0.5 * S], [0.05 * S, 0.012 * S, o.tailLen * 0.55 * S], f);
     f.userData.k = k;
     tailFeathers.push(f);
   }
@@ -499,7 +522,7 @@ function bird(o) {
     limb([0, -0.22 * S, 0.02 * S], [0, -0.235 * S, -0.06 * S], 0.012 * S, 0.008 * S, fm, g);
     legs.push(g);
   }
-  return { kind: 'bird', root, body, torso, head, wings, tail, tailFeathers, legs, phase: Math.random() * 6, idle: Math.random() * 6 };
+  return { kind: 'bird', root, body, torso, head, wings, tail, tailFeathers, legs, sweepFold: !!plumage, phase: Math.random() * 6, idle: Math.random() * 6 };
 }
 
 // ======================================================================
@@ -566,7 +589,7 @@ const Q = quadruped, Bd = bird, F = fish;
 export const SPECIES = {
   // ---------------- SKY
   parrot: { type: 'sky', diet: 'plant', hp: 60, atk: 9, speed: 3.2, flySpeed: 13, radius: 0.35, eye: 0.5, price: 0, emoji: '🦜', en: 'Parrot', zh: '鹦鹉', attack: 'peck',
-    build: () => Bd({ S: 1, body: 0xd62828, belly: 0xe8452f, head: 0xd62828, wing: 0x1d4ed8, wingTip: 0x16a34a, tail: 0x1d4ed8, tailLen: 1.1, beak: 0xf3ecd2, hooked: true, eyePatch: 0xf5f0e6, iris: 0xe8e0c0, feet: 0x5a5a5a }) },
+    build: () => Bd({ S: 1, body: 0xe6392c, belly: 0xf56334, head: 0xe6392c, face: 0xffe9c4, wing: 0xd84734, wingTip: 0x168fa2, tail: 0x197cbd, tailLen: 1.1, beak: 0x59453c, hooked: true, eyePatch: 0xf5f0e6, iris: 0x6e4328, feet: 0x5a5a5a, storybook: true }) },
   parrotNpc: { ai: 'flee', alias: 'parrot', type: 'sky', diet: 'plant', hp: 30, atk: 0, speed: 9, radius: 0.35, coins: 10, xp: 18, en: 'Parrot', zh: '鹦鹉',
     build: () => Bd({ S: 1, body: 0x2fa84f, belly: 0x9be15d, head: 0xf1c40f, wing: 0x1d4ed8, wingTip: 0xd62828, tail: 0x2fa84f, tailLen: 1.1, beak: 0x333333, hooked: true }) },
   toucan: { type: 'sky', diet: 'plant', ai: 'flee', hp: 65, atk: 10, speed: 3.2, flySpeed: 13.5, radius: 0.4, eye: 0.55, price: 150, coins: 12, xp: 22, emoji: '🐦', en: 'Toucan', zh: '巨嘴鸟', attack: 'peck',
@@ -644,7 +667,7 @@ export const SPECIES = {
 
   // ---------------- WATER
   goldfish: { type: 'water', diet: 'plant', hp: 50, atk: 7, speed: 6, dash: 15, radius: 0.35, eye: 0.3, price: 0, emoji: '🐠', en: 'Goldfish', zh: '金鱼', attack: 'bite', landTime: 9,
-    build: () => F({ S: 0.8, len: 1, body: 0xf58220, belly: 0xffb15c, fin: 0xffc078, fancy: true }) },
+    build: buildStorybookGoldfish },
   minnow: { type: 'water', diet: 'plant', ai: 'flee', hp: 25, atk: 4, speed: 6, dash: 14, radius: 0.25, eye: 0.25, price: 30, coins: 4, xp: 10, emoji: '🐟', en: 'Minnow', zh: '小鲦鱼', attack: 'bite', landTime: 6,
     build: () => F({ S: 0.45, len: 1.2, body: 0x9fb3c0, belly: 0xe6eef2, fin: 0xc8d6e0 }) },
   salmon: { type: 'water', diet: 'meat', ai: 'flee', hp: 70, atk: 9, speed: 7, dash: 17, radius: 0.45, eye: 0.35, price: 100, coins: 8, xp: 16, emoji: '🐟', en: 'Salmon', zh: '三文鱼', attack: 'bite', landTime: 8,
@@ -674,7 +697,7 @@ export const SHOP_ORDER = Object.keys(SPECIES).filter((k) => !SPECIES[k].alias)
 export function buildModel(sp, opts = {}) {
   if (sp === 'human' && hasHuman()) { const h = buildHumanPlayer(opts.shirt); h.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return h; }
   const m = hasGltf(sp) ? buildGltf(sp) : SPECIES[sp].build();
-  m.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  m.root.traverse((o) => { if (o.isMesh && !o.userData.skipShadow) o.castShadow = true; });
   m.mats = [];
   m.root.traverse((o) => { if (o.isMesh && !m.mats.includes(o.material)) m.mats.push(o.material); });
   return m;
@@ -746,9 +769,9 @@ export function animate(m, st) {
         w.shoulder.rotation.z = s * Math.sin(m.phase) * amp + (st.diving ? -s * 0.7 : glide ? s * 0.08 : 0);
         w.hand.rotation.z = s * Math.sin(m.phase - 0.7) * amp * 0.6 + (st.diving ? -s * 0.4 : 0);
       } else {
-        w.shoulder.rotation.y = approach(w.shoulder.rotation.y, -s * 1.3, dt * 8);
-        w.hand.rotation.y = approach(w.hand.rotation.y, s * 2.6, dt * 8);
-        w.shoulder.rotation.z = approach(w.shoulder.rotation.z, -s * 0.12, dt * 8);
+        w.shoulder.rotation.y = approach(w.shoulder.rotation.y, s * (m.sweepFold ? 1.25 : -1.3), dt * 8);
+        w.hand.rotation.y = approach(w.hand.rotation.y, s * (m.sweepFold ? 0.62 : 2.6), dt * 8);
+        w.shoulder.rotation.z = approach(w.shoulder.rotation.z, -s * (m.sweepFold ? 0.22 : 0.12), dt * 8);
         w.hand.rotation.z = approach(w.hand.rotation.z, 0, dt * 8);
       }
     }

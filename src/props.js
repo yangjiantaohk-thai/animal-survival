@@ -1,5 +1,6 @@
 // Buildings and landmarks: the farm with a stable, igloos, jungle temple, mountain cabin, castle ruins.
 import * as THREE from 'three';
+import { farmWallMaterial, finishFarmhouse, finishPaddockFence, finishStable, makeFarmTimber, makeStorybookWindmill, placeHayBales } from './farm-art.js';
 
 function canvasTex(draw, rep = [1, 1]) {
   const c = document.createElement('canvas');
@@ -86,7 +87,9 @@ export function buildFarm(root, at, heightAt, colliders) {
   const g = new THREE.Group();
   g.position.set(at.x, at.h, at.z);
   root.add(g);
-  const wood = M.wood(0x9a4a2c), woodLight = M.wood(0xc49a6c), dark = M.plain(0x2a1d14), hay = M.plain(0xd9b55a, 1), white = M.plain(0xf1ece0);
+  const wood = M.wood(0x9a4a2c), woodLight = M.wood(0xc49a6c);
+  const timber = makeFarmTimber();
+  const bales = [];
 
   // stable: long building, open front with stalls
   {
@@ -100,11 +103,9 @@ export function buildFarm(root, at, heightAt, colliders) {
     for (let i = -2; i <= 2; i++) box(0.2, H * 0.6, D * 0.8, woodLight, i * (W / 5) + W / 10, H * 0.3, -0.3, s); // stall walls
     for (let i = -3; i <= 3; i++) box(0.25, H, 0.25, wood, i * (W / 6), H / 2, D / 2, s);          // front posts
     box(W, 0.3, 0.3, wood, 0, H, D / 2, s);
-    for (let i = -2; i <= 2; i++) box(W / 5 - 0.6, 0.25, 0.12, woodLight, i * (W / 5), 1.1, D / 2 + 0.1, s); // half doors
-    gable(D, W, 2.2, M.roof(0x5a3a2a), H, s).rotation.y = Math.PI / 2;
-    for (let i = -2; i <= 2; i++) { const b = cyl(0.5, 0.5, 0.9, hay, i * (W / 5) + 0.8, 0.45, -1.6, s); b.rotation.z = Math.PI / 2; }
-    const sign = box(3, 0.7, 0.1, woodLight, 0, H + 0.6, D / 2 + 0.2, s);
-    sign.rotation.x = -0.1;
+    gable(D, W, 2.2, M.roof(0xa75b43), H, s).rotation.y = Math.PI / 2;
+    for (let i = -2; i <= 2; i++) bales.push({ x: -10 + i * (W / 5) + 0.8, z: -9.6, radius: 0.5, width: 0.9 });
+    finishStable(s, W, D, H, timber);
     wallColliders(colliders, at.x - 10, at.z - 8 - 0.4, W, D - 0.8, 0, 0.6);
   }
 
@@ -114,39 +115,15 @@ export function buildFarm(root, at, heightAt, colliders) {
     h.position.set(14, 0, -10);
     g.add(h);
     const W = 8, D = 7, H = 3.4;
-    box(W, H, D, white, 0, H / 2, 0, h);
-    box(W + 0.2, 0.5, D + 0.2, M.stone(), 0, 0.25, 0, h);
-    gable(W, D, 2.6, M.roof(), H, h);
-    box(1.3, 2.2, 0.12, M.wood(0x5a3a22), 0, 1.1, D / 2 + 0.02, h);
-    for (const x of [-2.6, 2.6]) {
-      box(1.2, 1.1, 0.1, M.plain(0x9fd4ff, 0.15), x, 2, D / 2 + 0.03, h);
-      box(1.4, 0.15, 0.15, woodLight, x, 1.4, D / 2 + 0.06, h);
-    }
-    box(0.8, 2, 0.8, M.stone(0x9a7b6a), 2.2, H + 1.6, -1.5, h); // chimney
+    box(W, H, D, farmWallMaterial(), 0, H / 2, 0, h);
+    gable(W, D, 2.6, M.plain(0xb7664b), H, h);
+    finishFarmhouse(h, W, D, H);
     wallColliders(colliders, at.x + 14, at.z - 10, W, D, 0, 0.8);
   }
 
   // windmill with turning blades
-  let blades;
-  {
-    const w = new THREE.Group();
-    w.position.set(26, 0, 6);
-    g.add(w);
-    cyl(1.6, 2.6, 9, M.stone(0xd8d0c0), 0, 4.5, 0, w, 10);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.2, 10), M.roof(0x6a3a2a));
-    cap.position.y = 10.1; cap.castShadow = true; w.add(cap);
-    blades = new THREE.Group();
-    blades.position.set(0, 8.4, 2.2);
-    w.add(blades);
-    for (let i = 0; i < 4; i++) {
-      const arm = new THREE.Group();
-      arm.rotation.z = (i * Math.PI) / 2;
-      blades.add(arm);
-      box(0.25, 6, 0.15, woodLight, 0, 3, 0, arm);
-      box(1.3, 4.6, 0.06, M.plain(0xf4efe2), 0.75, 3.6, 0.05, arm);
-    }
-    colliders.push({ x: at.x + 26, z: at.z + 6, r: 2.8 });
-  }
+  const blades = makeStorybookWindmill(g);
+  colliders.push({ x: at.x + 26, z: at.z + 6, r: 2.8 });
 
   // paddock fence (where the farm animals live)
   const pen = { x: at.x - 2, z: at.z + 14, w: 30, d: 18 };
@@ -154,50 +131,56 @@ export function buildFarm(root, at, heightAt, colliders) {
     const fence = new THREE.Group();
     fence.position.set(pen.x - at.x, 0, pen.z - at.z);
     g.add(fence);
-    const postGeo = new THREE.BoxGeometry(0.22, 1.4, 0.22);
-    const railMat = woodLight;
     const sides = [[-pen.w / 2, -pen.d / 2, pen.w / 2, -pen.d / 2], [pen.w / 2, -pen.d / 2, pen.w / 2, pen.d / 2], [pen.w / 2, pen.d / 2, -pen.w / 2, pen.d / 2], [-pen.w / 2, pen.d / 2, -pen.w / 2, -pen.d / 2]];
-    const posts = [];
-    const GATE = 3.6; // gap in the side facing the yard so you can walk in
-    const rail = (x1, z1, x2, z2) => {
-      const len = Math.hypot(x2 - x1, z2 - z1);
-      for (const y of [0.55, 1.05]) {
-        const r = box(len, 0.12, 0.08, railMat, (x1 + x2) / 2, y, (z1 + z2) / 2, fence);
-        r.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+    const posts = new Map();
+    const spans = [];
+    const GATE = 3.6;
+    const side = (x1, z1, x2, z2, gateAtEnd = false, gateAtStart = false) => {
+      const length = Math.hypot(x2 - x1, z2 - z1);
+      const boards = Math.max(1, Math.round(length / 2.5));
+      const normal = [(z1 - z2) / length, (x2 - x1) / length];
+      let previousX = x1, previousZ = z1;
+      for (let i = 0; i <= boards; i++) {
+        const x = THREE.MathUtils.lerp(x1, x2, i / boards);
+        const z = THREE.MathUtils.lerp(z1, z2, i / boards);
+        const key = `${x}:${z}`;
+        const post = posts.get(key) ?? { x, z, gate: false, faces: [] };
+        if ((i === 0 && gateAtStart) || (i === boards && gateAtEnd)) post.gate = true;
+        post.faces.push(normal, normal.map((value) => -value));
+        posts.set(key, post);
+        if (i > 0) spans.push([previousX, previousZ, x, z]);
+        previousX = x;
+        previousZ = z;
       }
-      // the fence blocks movement: small colliders all along the rails
-      const n = Math.max(1, Math.ceil(len / 0.7));
+      // Keep the existing collision sampling for all sides and the entrance gap.
+      const n = Math.max(1, Math.ceil(length / 0.7));
       for (let i = 0; i <= n; i++) colliders.push({ x: pen.x + x1 + ((x2 - x1) * i) / n, z: pen.z + z1 + ((z2 - z1) * i) / n, r: 0.35 });
     };
-    sides.forEach(([x1, z1, x2, z2], si) => {
-      const len = Math.hypot(x2 - x1, z2 - z1), n = Math.round(len / 2.5);
-      for (let i = 0; i < n; i++) posts.push([x1 + ((x2 - x1) * i) / n, z1 + ((z2 - z1) * i) / n]);
-      if (si === 0) {
-        rail(x1, z1, -GATE / 2, z1);
-        rail(GATE / 2, z1, x2, z2);
-        posts.push([-GATE / 2, z1], [GATE / 2, z1]);
-      } else rail(x1, z1, x2, z2);
+    sides.forEach(([x1, z1, x2, z2], i) => {
+      if (i === 0) {
+        side(x1, z1, -GATE / 2, z1, true);
+        side(GATE / 2, z1, x2, z2, false, true);
+      } else side(x1, z1, x2, z2);
     });
-    const im = new THREE.InstancedMesh(postGeo, woodLight, posts.length);
-    const d = new THREE.Object3D();
-    posts.forEach(([x, z], i) => { d.position.set(x, 0.7, z); d.updateMatrix(); im.setMatrixAt(i, d.matrix); });
-    im.castShadow = true;
-    fence.add(im);
-    // water trough and hay inside
-    box(3, 0.6, 1, M.wood(0x6a4a30), -pen.w / 2 + 3, 0.3, 0, fence);
-    box(2.8, 0.05, 0.8, M.plain(0x3a7a9a, 0.1), -pen.w / 2 + 3, 0.56, 0, fence);
-    for (let i = 0; i < 3; i++) { const b = cyl(0.7, 0.7, 1.1, hay, pen.w / 2 - 3, 0.7, -4 + i * 2.2, fence); b.rotation.z = Math.PI / 2; }
+    finishPaddockFence(fence, [...posts.values()], spans, timber);
+
+    const troughX = -pen.w / 2 + 3;
+    box(3, 0.37, 1, timber, troughX, 0.185, 0, fence);
+    for (const side of [-1, 1]) {
+      box(3, 0.25, 0.12, timber, troughX, 0.475, side * 0.44, fence);
+      box(0.14, 0.25, 0.88, timber, troughX + side * 1.43, 0.475, 0, fence);
+    }
+    box(2.78, 0.025, 0.80, M.plain(0x5cb3be, 0.24), troughX, 0.49, 0, fence);
+    for (let i = 0; i < 3; i++) {
+      bales.push({ x: pen.x - at.x + pen.w / 2 - 3, z: pen.z - at.z - 4 + i * 2.2, radius: 0.7, width: 1.1, yaw: i * 0.11 });
+    }
   }
 
-  // dirt yard and paths
-  const dirt = new THREE.Mesh(new THREE.CircleGeometry(20, 32), M.plain(0x9b7f58, 1));
-  dirt.rotation.x = -Math.PI / 2;
-  dirt.position.set(2, 0.07, -6);
-  dirt.scale.set(1.5, 0.7, 1);
-  dirt.receiveShadow = true;
-  g.add(dirt);
   // scattered hay bales
-  for (const [x, z] of [[-1, -2], [0.6, -1.2], [5, 3], [-18, 2]]) { const b = cyl(0.6, 0.6, 1, hay, x, 0.6, z, g); b.rotation.z = Math.PI / 2; b.rotation.y = x; }
+  for (const [x, z] of [[-1, -2], [0.6, -1.2], [5, 3], [-18, 2]]) {
+    bales.push({ x, z, radius: 0.6, width: 1, yaw: Math.sin(x) * 0.7 });
+  }
+  placeHayBales(g, bales);
 
   return {
     pen,

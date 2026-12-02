@@ -90,7 +90,6 @@ export function buildDecor(root, B, heightAt, rnd, colliders, isReserved) {
     const stem = new THREE.CylinderGeometry(0.008, 0.008, 0.32, 3).translate(0, 0.16, 0);
     instanced(fgeo, new THREE.MeshStandardMaterial({ color: 0xffffff }), pts, (p, d, c) => { d.position.set(p.x, p.h, p.z); d.scale.setScalar(0.8 + rnd() * 0.6); c.set(p.c); }, root, false);
     instanced(stem, new THREE.MeshLambertMaterial({ color: 0x4a7a2a }), pts, (p, d) => { d.position.set(p.x, p.h, p.z); }, root, false);
-    updates.push(clouds(root, rnd, 18, 0xffffff, 70, 110, 28, 0.9));
   }
 
   // ------------------------------------------------------------ snow

@@ -7,12 +7,17 @@ import { setupFeedback, renderFeedback } from './feedback.js';
 import { net, joinRoom, leaveRoom, setRoom, sendState, sendEvent, sendNpc, makeRoomCode, cleanCode, isRoomCode, cleanNickname } from './net.js';
 import { voice, onVoiceEvent, startVoice, stopVoice, setTalking, connectedCount } from './voice.js';
 import { createAmbient } from './ambient.js';
+import { createUnderwaterLight } from './underwater-light.js';
 import { createGrass } from './grass.js';
 import { COLORS, ACCESSORIES, ACC_ICON, applyCustom, updateCustom } from './custom.js';
 import { fillQuestBoard, prepareQuestBoard, questMatches, questText, recommendedQuest, createTreasures } from './quests.js';
-import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS } from './farm-ride.js';
-import { createFlightCourse, FLIGHT_RINGS, FLIGHT_RING_RADIUS, FLIGHT_START } from './flight-course.js';
-import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS, TREASURE_BEACON } from './fish-treasure.js';
+import { createFarmRide, FARM_CHECKPOINTS, FARM_GATE_RADIUS, FARM_STAR } from './farm-ride.js';
+import { createCoursePennants } from './farm-art.js';
+import { createStorybookSky } from './storybook-sky.js';
+import { createFlightCourse, FLIGHT_RINGS } from './flight-course.js';
+import { createFlightScenery } from './flight-art.js';
+import { createTreasureSwim, DEPTH_TOLERANCE, LAKE_PEARLS } from './fish-treasure.js';
+import { createTreasureScenery } from './treasure-art.js';
 import { MAX_LIVES, applyDeathPenalty, hungerAndThirstRate, isRelaxedExploration } from './survival-rules.js';
 import { loadModels } from './gltfModels.js';
 import { loadHuman, hasHuman, buildHuman, seatOn, updateHuman, createFarmPeople, play as playHuman } from './people.js';
@@ -75,7 +80,9 @@ save.lastBiome = B.id;
 // ================= renderer / scene =================
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const smallScreen = Math.min(innerWidth, innerHeight) < 500;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+renderer.setPixelRatio(Math.min(devicePixelRatio, smallScreen ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -83,7 +90,8 @@ renderer.toneMappingExposure = B.sky.exposure;
 
 const scene = new THREE.Scene();
 const SKY_FOG = new THREE.Color(B.sky.fog);
-const WATER_FOG = new THREE.Color(0x1f5f6e);
+const WATER_FOG = new THREE.Color(B.id === 'grassland' ? 0x329fb6 : 0x1f5f6e);
+const DEEP_LAKE_FOG = new THREE.Color(0x156383);
 scene.fog = new THREE.Fog(SKY_FOG.clone(), B.sky.fogNear, B.sky.fogFar);
 scene.background = SKY_FOG.clone();
 
@@ -92,13 +100,14 @@ scene.add(new THREE.HemisphereLight(B.sky.hemiSky, B.sky.hemiGround, B.sky.hemiI
 const sunDir = new THREE.Vector3(...B.sky.sunDir).normalize();
 const sun = new THREE.DirectionalLight(B.sky.sun, B.sky.sunI);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.setScalar(smallScreen ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 320 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 
-const sky = new THREE.Mesh(
+const storybookSky = B.id === 'grassland';
+const sky = storybookSky ? createStorybookSky(sunDir) : new THREE.Mesh(
   new THREE.SphereGeometry(1000, 32, 16),
   new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -116,7 +125,9 @@ const sky = new THREE.Mesh(
 );
 scene.add(sky);
 
-const world = buildWorld(scene);
+const world = buildWorld(scene, { smallScreen });
+const underwaterLight = storybookSky ? createUnderwaterLight(heightAt, sunDir, smallScreen) : null;
+if (underwaterLight) scene.add(underwaterLight.root);
 const ambient = createAmbient(scene, heightAt, B.id);
 const grass = createGrass(scene, heightAt, groundColorAt, { ...B, pen: world.farm?.pen });
 save.treasures ||= {};
@@ -642,6 +653,7 @@ function startGame(sp) {
   P.hp = P.maxHp; P.hunger = 85; P.thirst = 85; P.stamina = 100;
   adventure = world.farm ? adventures[sp] ?? null : null;
   adventure?.course.reset();
+  flightScenery?.clearCrossing();
   adventurePaused = false;
   const firstTarget = adventureActive() ? adventure.course.target : null;
   if (firstTarget) P.yaw = Math.atan2(firstTarget.x - P.x, firstTarget.z - P.z);
@@ -850,6 +862,7 @@ function attack() {
 
 function updatePlayer(dt) {
   const s = P.s, m = P.m;
+  const previousYaw = P.yaw;
   const a = animalSave(P.sp);
   P.sprinting = false;
   P.scale += (scaleOf(a.level) - P.scale) * Math.min(1, dt * 1.5);
@@ -1015,7 +1028,12 @@ function updatePlayer(dt) {
   m.root.scale.setScalar(P.scale);
   m.root.position.set(P.x, P.y, P.z);
   m.root.rotation.y = P.yaw;
-  m.root.rotation.z = 0;
+  if (P.sp === 'parrot' && P.flying && !P.dive && !reducedMotion.matches) {
+    const change = P.yaw - previousYaw;
+    const turn = Math.atan2(Math.sin(change), Math.cos(change)) / Math.max(dt, 0.001);
+    const bank = clamp(-turn * 0.085, -0.52, 0.52);
+    m.root.rotation.z += (bank - m.root.rotation.z) * (1 - Math.exp(-8 * dt));
+  } else m.root.rotation.z = 0;
   m.root.rotation.x = P.dive ? 0.7 : P.flying ? -v * 0.25 : 0;
   animate(m, {
     dt, v: P.speedNow, flying: P.flying || !!P.dive, diving: !!P.dive, swimming: s.type !== 'water' || P.inWater,
@@ -1036,12 +1054,15 @@ function updateCamera(dt) {
   } else {
     const s = P.s;
     camTarget.set(P.x, P.y + (s.eye + 0.4) * P.scale, P.z);
-    const dist = (2.8 + (2.6 + s.radius * 3.5) * P.scale + (P.flying ? 3 : 0)) * camZoom;
+    const framing = B.id !== 'grassland' ? 1 : P.sp === 'goldfish' ? 0.75 : P.sp === 'parrot' ? 0.82 : 1;
+    const dist = (2.8 + (2.6 + s.radius * 3.5) * P.scale + (P.flying ? 3 : 0)) * camZoom * framing;
     const cp = Math.cos(camPitch);
     const cx = P.x - Math.sin(camYaw) * cp * dist;
     const cz = P.z - Math.cos(camYaw) * cp * dist;
     let cy = camTarget.y + Math.sin(camPitch) * dist;
-    cy = Math.max(cy, heightAt(cx, cz) + 0.5);
+    const cameraGround = heightAt(cx, cz);
+    if (P.sp === 'goldfish' && framing < 1 && P.y < -1 && cameraGround < -1) cy = Math.min(cy, -0.18);
+    cy = Math.max(cy, cameraGround + 0.5);
     _v.set(cx, cy, cz);
     camera.position.lerp(_v, 1 - Math.exp(-10 * dt));
     if (shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
@@ -1049,10 +1070,14 @@ function updateCamera(dt) {
   }
   const under = camera.position.y < 0.05 && heightAt(camera.position.x, camera.position.z) < 0;
   scene.fog.color.copy(under ? WATER_FOG : SKY_FOG);
+  const lakeDepth = under && underwaterLight ? THREE.MathUtils.smoothstep(-camera.position.y, 0.35, 6.5) : 0;
+  if (under && underwaterLight) scene.fog.color.lerp(DEEP_LAKE_FOG, lakeDepth);
   scene.background.copy(scene.fog.color);
-  scene.fog.near = under ? 1 : B.sky.fogNear;
-  scene.fog.far = under ? 38 : B.sky.fogFar;
+  scene.fog.near = under ? 1 - lakeDepth * 0.38 : B.sky.fogNear;
+  scene.fog.far = under ? 38 - lakeDepth * 11 : B.sky.fogFar;
+  underwaterLight?.update(under, time);
   sky.visible = !under;
+  if (storybookSky) sky.material.uniforms.wind.value = (time * 0.00032) % 1;
 
   const f = P.sp ? P : { x: 0, y: 4, z: 0 };
   sun.position.set(f.x + sunDir.x * 100, f.y + sunDir.y * 100, f.z + sunDir.z * 100);
@@ -1929,7 +1954,10 @@ function renderCustomize() {
     const b = document.createElement('button');
     b.className = `acc ${cu.acc === a ? 'on' : ''}`;
     b.textContent = ACC_ICON[a];
-    if (unlock) b.setAttribute('aria-label', t(unlock.rewardLabel));
+    if (unlock) {
+      b.dataset.accessory = a;
+      b.setAttribute('aria-label', t(unlock.rewardLabel));
+    }
     b.addEventListener('click', () => { cu.acc = a; applyCustomNow(); });
     ab.appendChild(b);
   }
@@ -2100,32 +2128,12 @@ farmRideRing.rotation.x = -Math.PI / 2;
 farmRideMarker.add(farmRideRing);
 const farmRideStar = textSprite('⭐', '#84531e', '#fff', 4);
 const farmRideFlag = textSprite('🏁', '#32674a', '#fff', 4);
-farmRideMarker.add(farmRideStar, farmRideFlag);
+const farmPennants = createCoursePennants();
+farmRideMarker.add(farmRideStar, farmRideFlag, farmPennants.root);
 farmRideMarker.visible = false;
-const flightMarker = new THREE.Group();
-const flightRing = new THREE.Mesh(
-  new THREE.TorusGeometry(FLIGHT_RING_RADIUS, 0.24, 10, 48),
-  new THREE.MeshBasicMaterial({ color: 0xffd34d }),
-);
-const flightBeacon = new THREE.Mesh(
-  new THREE.OctahedronGeometry(1.2),
-  new THREE.MeshBasicMaterial({ color: 0xffd34d }),
-);
-flightMarker.add(flightRing, flightBeacon);
-flightMarker.visible = false;
-const swimMarker = new THREE.Group();
-const swimPearl = new THREE.Mesh(
-  new THREE.SphereGeometry(0.55, 20, 12),
-  new THREE.MeshBasicMaterial({ color: 0xffefd9 }),
-);
-const swimHalo = new THREE.Mesh(
-  new THREE.TorusGeometry(1.15, 0.09, 8, 32),
-  new THREE.MeshBasicMaterial({ color: 0x73ffde }),
-);
-swimHalo.rotation.x = Math.PI / 2;
-swimMarker.add(swimPearl, swimHalo);
-swimMarker.visible = false;
-if (world.farm) scene.add(farmRideMarker, flightMarker, swimMarker);
+const flightScenery = world.farm ? createFlightScenery(reducedMotion) : null;
+const swimScenery = world.farm ? createTreasureScenery(heightAt) : null;
+if (world.farm) scene.add(farmRideMarker, flightScenery.root, flightScenery.feedback, swimScenery.root);
 
 function adventureActive() {
   return !!adventure?.course.target && P.alive && !adventurePaused;
@@ -2145,21 +2153,33 @@ function syncAdventureTutorial() {
 function renderAdventure() {
   const available = !!adventure && P.alive;
   const active = adventureActive();
+  const completed = available && !adventurePaused && adventure.course.stage === 'done';
   $('farmRide').classList.toggle('hidden', !available);
-  $('quests').classList.toggle('farm-active', active);
+  const quests = $('quests');
+  quests.classList.toggle('farm-active', active);
+  quests.classList.toggle('farm-complete', completed);
+  if (available) quests.dataset.adventure = adventure.species;
+  else delete quests.dataset.adventure;
   farmRideMarker.visible = active && !adventure.flight && !adventure.swim;
-  flightMarker.visible = active && adventure.flight;
-  swimMarker.visible = active && adventure.swim;
+  if (flightScenery) flightScenery.root.visible = active && adventure.flight === true;
+  if (swimScenery) swimScenery.root.visible = active && adventure.swim === true;
   if (!available) return;
   const { course, copy, gates, progress } = adventure;
+  const result = completed ? course.result : null;
   const stage = course.stage;
   const label = adventurePaused ? 'Paused' : {
     star: 'Star', course: 'Gate', ready: 'Ready', done: 'Done',
   }[stage];
   $('adventureTitle').textContent = t(`${copy}Title`);
-  $('farmRideStep').textContent = t(`${copy}${label}`, { i: course.gate, n: gates });
+  $('farmRideStep').textContent = result
+    ? t(result.newBest ? 'adventureNewBest' : 'adventureTimedDone')
+    : t(`${copy}${label}`, { i: course.gate, n: gates });
   $('farmRideAction').textContent = t(active ? 'farmRideFree' : `${copy}${stage === 'done' ? 'Replay' : 'Resume'}`);
   $('farmRideArrow').classList.toggle('hidden', !active);
+  $('farmRideResult').classList.toggle('hidden', !result);
+  $('farmRideResult').textContent = result ? t('adventureRunTime', { s: (result.ms / 1000).toFixed(1) }) : '';
+  $('farmRideInfo').classList.toggle('hidden', !active && !progress.bestMs);
+  $('farmRideReward').classList.toggle('hidden', !completed);
   $('farmRideDetails').textContent = !active && progress.bestMs
     ? t('farmRideBest', { s: (progress.bestMs / 1000).toFixed(1) }) : '';
 }
@@ -2167,7 +2187,9 @@ function renderAdventure() {
 function updateAdventure(dt, previous) {
   if (!adventureActive()) return;
   const { course, copy, flight, swim, reward } = adventure;
+  const crossedRing = flight && course.stage === 'course' ? course.target : null;
   const event = course.update(P, dt, previous);
+  if (event && crossedRing) flightScenery.markCrossing(crossedRing, time);
   if (event === 'star') {
     save.coins += 10;
     persist();
@@ -2185,7 +2207,7 @@ function updateAdventure(dt, previous) {
     if (event === 'record') persist();
     toast(t(event === 'record' ? 'farmRideRecord' : 'farmRideFinish', { s: course.elapsed.toFixed(1) }), 'discover');
     syncAdventureTutorial();
-  } else if (event) sfx(swim && event === 'gate' ? 'discover' : 'click');
+  } else if (event) sfx((swim || flight) && event === 'gate' ? 'discover' : 'click');
   if (event) renderAdventure();
 
   const target = course.target;
@@ -2212,19 +2234,19 @@ function updateAdventure(dt, previous) {
   const detailsEl = $('farmRideDetails');
   if (detailsEl.textContent !== details) detailsEl.textContent = details;
   if (swim) {
-    swimMarker.position.set(x, target.y, z);
-    swimPearl.scale.setScalar(1 + Math.sin(time * 3) * 0.1);
-    swimPearl.material.color.setHex(target === TREASURE_BEACON ? 0x73ffde : 0xffefd9);
+    swimScenery.update(target, P, time);
   } else if (flight) {
-    flightMarker.position.set(x, target.y, z);
-    flightRing.visible = target !== FLIGHT_START;
-    flightBeacon.visible = !flightRing.visible;
-    flightRing.rotation.y = target.yaw ?? 0;
-    flightBeacon.rotation.y = time * 2;
+    flightScenery.update(target, time);
   } else {
     farmRideMarker.position.set(x, heightAt(x, z) + 0.22, z);
     farmRideStar.visible = course.stage === 'star';
-    farmRideFlag.visible = !farmRideStar.visible;
+    farmRideFlag.visible = !farmRideStar.visible && (course.stage === 'ready' || distance > 24);
+    farmPennants.root.visible = course.stage === 'course';
+    if (farmPennants.root.visible) {
+      const previousGate = FARM_CHECKPOINTS[course.gate - 1] ?? FARM_STAR;
+      farmRideMarker.rotation.y = Math.atan2(x - previousGate.x, z - previousGate.z);
+      farmPennants.update(time, course.gate, heightAt);
+    }
     farmRideStar.position.y = farmRideFlag.position.y = 5 + Math.sin(time * 3) * 0.3;
   }
 }
@@ -2233,6 +2255,7 @@ $('farmRideAction').addEventListener('click', () => {
   if (mode !== 'play' || !adventure || !P.alive) return;
   if (adventureActive()) {
     adventure.course.reset();
+    flightScenery?.clearCrossing();
     adventurePaused = true;
   } else {
     adventurePaused = false;
@@ -2240,6 +2263,17 @@ $('farmRideAction').addEventListener('click', () => {
   }
   syncAdventureTutorial();
   renderAdventure();
+});
+
+$('farmRideReward').addEventListener('click', () => {
+  if (mode !== 'play' || !P.alive || !adventure?.progress.complete) return;
+  sfx('click');
+  openCustomize();
+  const reward = $('cuAcc').querySelector(`[data-accessory="${adventure.reward}"]`);
+  if (reward) {
+    reward.classList.add('reward-highlight');
+    reward.focus();
+  }
 });
 
 // ================= screens: start, shop, worlds =================
@@ -2259,6 +2293,27 @@ function animalCard(sp, extra) {
   return b;
 }
 
+const starterActions = { horse: 'starterHorse', parrot: 'starterParrot', goldfish: 'starterGoldfish' };
+
+function starterPicture(sp) {
+  return `<img class="adventure-card-picture" width="680" height="500" alt="" src="${import.meta.env.BASE_URL}adventures/${sp}.webp">`;
+}
+
+function starterCard(sp) {
+  const animal = animalSave(sp);
+  const button = document.createElement('button');
+  button.className = 'card adventure-card';
+  button.dataset.species = sp;
+  button.innerHTML = `
+    ${starterPicture(sp)}
+    <span class="adventure-card-copy">
+      <span class="name">${nameOf(SPECIES[sp])}</span>
+      <span class="adventure-card-action">${t(starterActions[sp])}</span>
+      <span class="adventure-card-status">${t('lv')} ${animal.level} · ${t(stageOf(animal.level))} <span>❤️ ${animal.lives}/${MAX_LIVES}</span></span>
+    </span>`;
+  return button;
+}
+
 function renderStart() {
   const relaxed = save.playMode === 'relaxed';
   for (const option of $('playMode').querySelectorAll('input')) {
@@ -2267,8 +2322,10 @@ function renderStart() {
   $('playModeDetail').textContent = t(relaxed ? 'playModeRelaxedDetail' : 'playModeSurvivalDetail');
   const box = $('cards');
   box.innerHTML = '';
-  for (const sp of SHOP_ORDER.filter((k) => save.owned.includes(k))) {
-    const b = animalCard(sp);
+  const featured = Object.keys(starterActions);
+  const ordered = [...featured, ...SHOP_ORDER.filter((sp) => !featured.includes(sp))];
+  for (const sp of ordered.filter((k) => save.owned.includes(k))) {
+    const b = starterActions[sp] ? starterCard(sp) : animalCard(sp);
     b.addEventListener('click', () => {
       sfx('click');
       if (room && !room.host && net.room?.world) { travel(sp, net.room.world); return; }
@@ -2320,19 +2377,40 @@ function openWorlds(sp) {
   $('worldsTitle').textContent = `${SPECIES[sp].emoji} ${nameOf(SPECIES[sp])} · ${t('lv')} ${a.level}`;
   const box = $('worldCards');
   box.innerHTML = '';
+  const featured = !room && a.worlds.includes('grassland') ? adventures[sp] : null;
+  box.classList.toggle('has-adventure', !!featured);
   for (const id of BIOME_ORDER) {
     const w = BIOMES[id];
     const open = a.worlds.includes(id);
     const b = document.createElement('button');
     b.className = `card world ${open ? '' : 'locked'}`;
-    b.innerHTML = `<div class="emoji">${open ? w.emoji : '🔒'}</div><div class="name">${nameOf(w)}</div>
-      <div class="info">${open ? (a.homes[id] ? '🏠 ✓' : '') : t('reachLv', { n: w.unlock })}</div>`;
+    if (featured && id === 'grassland') {
+      const { progress, copy } = featured;
+      const action = progress.complete ? 'starterReturn' : progress.star ? 'starterContinue' : 'starterEnter';
+      b.classList.add('world-adventure');
+      b.dataset.species = sp;
+      b.innerHTML = `${starterPicture(sp)}
+        <span class="world-adventure-copy">
+          <span class="world-adventure-name">${nameOf(w)}${a.homes[id] ? ' · 🏠 ✓' : ''}</span>
+          <span class="name">${t(`${copy}Title`)}</span>
+          <span class="world-adventure-action">${t(action)} <span aria-hidden="true">→</span></span>
+        </span>`;
+    } else {
+      b.innerHTML = `<div class="emoji">${open ? w.emoji : '🔒'}</div><div class="name">${nameOf(w)}</div>
+        <div class="info">${open ? (a.homes[id] ? '🏠 ✓' : '') : t('reachLv', { n: w.unlock })}</div>`;
+    }
     b.addEventListener('click', () => {
       if (!open) { toast(t('reachLv', { n: w.unlock })); return; }
       sfx('click');
       travel(sp, id);
     });
     box.appendChild(b);
+    if (featured && id === 'grassland') {
+      const heading = document.createElement('h2');
+      heading.className = 'worlds-more';
+      heading.textContent = t('otherWorlds');
+      box.appendChild(heading);
+    }
   }
 }
 
@@ -2677,6 +2755,7 @@ function loop() {
   updatePeers(dt);
   updateFood(dt);
   updateCamera(dt);
+  flightScenery?.updateCrossing(time, P.sp === 'parrot' && P.alive && !adventurePaused && mode === 'play');
   updateFloaters(dt);
   renderer.render(scene, camera);
 }

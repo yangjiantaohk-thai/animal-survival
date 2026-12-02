@@ -269,6 +269,53 @@ html, body, #hud, canvas { touch-action: none; }
 #farmRideArrow { display: inline-block; }
 #farmRideDetails { font-variant-numeric: tabular-nums; }
 #farmRideAction { min-height: 44px; margin-top: 4px; padding: 4px 10px; border-radius: 10px; background: #f9df92; color: #35260e; font-weight: 700; }
+#quests.farm-complete #farmRide {
+  margin-bottom: 6px;
+  padding: 8px;
+  color: #412c20;
+  background: linear-gradient(155deg, #fff8e9, #ffedc6);
+  border-radius: 9px;
+  box-shadow: 0 2px 6px #27180c44;
+}
+#quests.farm-complete #adventureTitle { color: #58391e; }
+#quests.farm-complete #farmRideStep { font-weight: 800; }
+#quests.farm-complete .adventure-times {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+#quests.farm-complete .adventure-times > div { padding: 3px 5px; border-radius: 4px; background: #fff8e7; }
+#quests.farm-complete #farmRideResult { color: #713b14; font-weight: 800; }
+#quests.farm-complete .adventure-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+#quests.farm-complete .adventure-actions button { flex: 1 1 75px; padding-inline: 5px; }
+#farmRideReward {
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: #fffaed;
+  border: 1px solid #c99452;
+  color: #6a421d;
+  font-weight: 700;
+}
+#quests.farm-active {
+  --trail-accent: #f5bc49;
+  color: #38281e;
+  background: linear-gradient(155deg, #fff7dc, #fff0cb);
+  border: 1px solid #fff9eb;
+  border-left: 4px solid var(--trail-accent);
+  box-shadow: 0 4px 16px #23343740;
+}
+#quests.farm-active[data-adventure="parrot"] { --trail-accent: #e36a42; }
+#quests.farm-active[data-adventure="goldfish"] { --trail-accent: #38aebb; }
+#quests.farm-active #farmRide b { color: #492719; }
+#quests.farm-active #farmRideArrow { color: #8a4b09; }
+#quests.farm-active #farmRideDetails { color: #594636; }
+#quests.farm-active #farmRideAction {
+  background: linear-gradient(#ffe49c, #f7c872);
+  box-shadow: inset 0 -2px #8f500f36;
+}
 #questList div { position: relative; margin-top: 4px; padding: 3px 6px; background: rgba(255,255,255,.12); border-radius: 7px; display: flex; gap: 6px; overflow: hidden; }
 #questList small { display: block; margin-top: 6px; color: #efdfb5; font-weight: 700; }
 #questList .recommended { border: 1px solid rgba(255,224,130,.65); }
@@ -292,3 +339,127 @@ html, body, #hud, canvas { touch-action: none; }
 #cuColors .sw { width: 38px; height: 38px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); background: #eee; color: #333; font-size: 18px; font-weight: 800; }
 #cuColors .sw.on, #cuAcc .acc.on { outline: 3px solid #2d5a27; outline-offset: 2px; }
 #cuAcc .acc { width: 48px; height: 48px; border-radius: 12px; background: #fff; font-size: 26px; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+#cuAcc .acc.reward-highlight { box-shadow: 0 0 0 3px #e3ad53, 0 1px 4px #5a361e55; }
+
+/* Illustrated starter cards use the same world and animals as the playable trails. */
+#start { background: linear-gradient(145deg, #102d49ad, #10261aa3); }
+#start .panel {
+  width: min(800px, 100%);
+  padding: 20px 23px 15px;
+  color: #432d21;
+  background: linear-gradient(145deg, #fff9e6, #fff0d4);
+  border: 1px solid #fffaea;
+  touch-action: pan-y;
+}
+#start .panel h1 {
+  margin: 1px 55px 12px;
+  color: #65371c;
+  font: 900 clamp(23px, 4.6vw, 39px)/1.08 ui-rounded, 'Trebuchet MS', 'Segoe UI', sans-serif;
+  text-shadow: 0 2px #ffdfa1;
+}
+#start .panel h2 { margin-bottom: 9px; }
+#start .iconBtn, #start .langBtn { background: #31534b; }
+#cards { align-items: stretch; }
+#cards .adventure-card {
+  --accent: #be741a;
+  --card-wash: #fff0d0;
+  display: flex;
+  flex: 1 1 calc((100% - 24px) / 3);
+  max-width: calc((100% - 24px) / 3);
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  background: var(--card-wash);
+  border: 2px solid #fff9ef;
+  box-shadow: 0 4px 11px #4b301b30;
+  color: #3c291e;
+  text-align: left;
+}
+#cards .adventure-card[data-species="parrot"] { --accent: #a84125; --card-wash: #fce4d6; }
+#cards .adventure-card[data-species="goldfish"] { --accent: #17616e; --card-wash: #d9f2ef; }
+#cards .adventure-card:focus-visible { outline: 3px solid #286a78; outline-offset: 3px; }
+.adventure-card-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 680 / 500;
+  object-fit: cover;
+  background: var(--card-wash);
+}
+.adventure-card-copy { display: grid; gap: 3px; padding: 9px 10px 10px; }
+.adventure-card-copy .name { margin: 0; line-height: 1.15; }
+.adventure-card-action { color: var(--accent); font-size: 14px; font-weight: 800; line-height: 1.2; }
+.adventure-card-status { font-size: 11px; line-height: 1.2; }
+.adventure-card-status span { white-space: nowrap; }
+#cards .card:not(.adventure-card) {
+  display: grid;
+  grid-template-columns: 31px minmax(0, 1fr) auto auto;
+  grid-template-areas: 'icon name type diet' 'icon info info info';
+  align-items: center;
+  gap: 1px 5px;
+  padding: 6px 8px;
+  text-align: left;
+}
+#cards .card:not(.adventure-card) .emoji { grid-area: icon; font-size: 24px; }
+#cards .card:not(.adventure-card) .name { grid-area: name; margin: 0; font-size: 15px; }
+#cards .card:not(.adventure-card) .type { grid-area: type; margin: 0; padding: 2px 5px; }
+#cards .card:not(.adventure-card) .diet { grid-area: diet; }
+#cards .card:not(.adventure-card) .info { grid-area: info; font-size: 11px; }
+.start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 11px 0 7px;
+}
+.start-actions .coinsLine { margin: 0 7px 0 0; }
+.start-actions .wide { width: auto; min-height: 44px; padding: 6px 13px; margin: 0; font-size: 14px; }
+
+#worlds .panel { touch-action: pan-y; }
+#worldsTitle { margin: 6px 0 13px; }
+#worldCards.has-adventure { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#worldCards.has-adventure .world:not(.world-adventure) { min-width: 0; max-width: none; padding: 9px 5px; }
+#worldCards.has-adventure .world:not(.world-adventure) .emoji { font-size: 30px; }
+#worldCards.has-adventure .world:not(.world-adventure) .name { font-size: 15px; }
+#worldCards .world-adventure {
+  --trail-bg: #fff0d0;
+  --trail-ink: #733d10;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: stretch;
+  overflow: hidden;
+  max-width: none;
+  min-width: 0;
+  padding: 0;
+  background: var(--trail-bg);
+  border: 2px solid #fffbef;
+  color: #38291e;
+  text-align: left;
+}
+#worldCards .world-adventure[data-species="parrot"] { --trail-bg: #fce4d6; --trail-ink: #843a21; }
+#worldCards .world-adventure[data-species="goldfish"] { --trail-bg: #d9f2ef; --trail-ink: #175b66; }
+#worldCards .world-adventure:focus-visible { outline: 3px solid #286a78; outline-offset: 3px; }
+#worldCards .world-adventure .adventure-card-picture { width: 100%; height: 100%; min-height: 115px; }
+.world-adventure-copy { display: grid; align-content: center; justify-items: start; gap: 9px; padding: 12px 16px; }
+.world-adventure-copy .name { margin: 0; line-height: 1.2; }
+.world-adventure-name { color: var(--trail-ink); font-size: 13px; font-weight: 700; }
+.world-adventure-action { padding: 7px 11px; border-radius: 9px; background: var(--trail-ink); color: #fff9ed; font-size: 13px; font-weight: 800; }
+#worlds .worlds-more { grid-column: 1 / -1; margin: 4px 0 0; font-size: 15px; }
+@media (max-width: 535px) {
+  #start .panel { padding: 16px 14px 12px; }
+  #start .panel h1 { margin: 38px 0 0; }
+  #cards { gap: 8px; }
+  #cards .adventure-card { max-width: 100%; flex-basis: 100%; flex-direction: row; align-items: center; min-height: 80px; }
+  #cards .card:not(.adventure-card) { max-width: 100%; flex-basis: 100%; }
+  .adventure-card-picture { width: 34%; align-self: stretch; flex-shrink: 0; }
+  .adventure-card-copy { padding: 7px 8px; }
+  .adventure-card-copy .name { font-size: 18px; }
+  #worlds .panel { padding: 14px 13px 11px; }
+  #worlds .panel h1 { margin: 38px 0 0; font-size: 24px; }
+  #worldCards.has-adventure { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  #worldCards .world-adventure { grid-template-columns: minmax(0, 0.90fr) minmax(0, 1.10fr); }
+  .world-adventure-copy { padding: 8px; gap: 6px; }
+  .world-adventure-copy .name { font-size: 17px; }
+}

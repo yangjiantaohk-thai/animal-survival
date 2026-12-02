@@ -24,8 +24,14 @@
       <div id="farmRide" class="hidden">
         <b id="adventureTitle"></b>
         <p id="farmRideStep" aria-live="polite"></p>
-        <div id="farmRideInfo"><span id="farmRideArrow" aria-hidden="true">⬆</span> <span id="farmRideDetails"></span></div>
-        <button id="farmRideAction" type="button"></button>
+        <div class="adventure-times">
+          <div id="farmRideResult" class="hidden"></div>
+          <div id="farmRideInfo"><span id="farmRideArrow" aria-hidden="true">⬆</span> <span id="farmRideDetails"></span></div>
+        </div>
+        <div class="adventure-actions">
+          <button id="farmRideAction" type="button"></button>
+          <button id="farmRideReward" type="button" class="hidden" data-i18n="adventureSeeReward"></button>
+        </div>
       </div>
       <button id="questHead" type="button" aria-controls="questList" aria-expanded="true"><b data-i18n="quests"></b> <span id="questStars"></span> <span class="tog" aria-hidden="true">▾</span></button>
       <div id="questList"></div>
@@ -90,10 +96,12 @@
       </fieldset>
       <h2 data-i18n="yourAnimals"></h2>
       <div id="cards"></div>
-      <p class="coinsLine">🪙 <b id="startCoins">0</b></p>
-      <button id="friendsBtn" class="wide friends" data-i18n="friends"></button>
-      <button id="shopBtn" class="wide shop" data-i18n="shop"></button>
-      <button id="fbBtn" class="wide fb" data-i18n="feedback"></button>
+      <div class="start-actions">
+        <p class="coinsLine">🪙 <b id="startCoins">0</b></p>
+        <button id="friendsBtn" class="wide friends" data-i18n="friends"></button>
+        <button id="shopBtn" class="wide shop" data-i18n="shop"></button>
+        <button id="fbBtn" class="wide fb" data-i18n="feedback"></button>
+      </div>
       <p class="note" data-i18n="tip"></p>
     </div>
   </div>

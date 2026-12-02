@@ -5,6 +5,10 @@ import { makeNoise, mulberry32 } from './noise.js';
 import { BIOMES } from './biomes.js';
 import { buildFarm, buildLandmark } from './props.js';
 import { buildDecor } from './decor.js';
+import { farmTrailDistance, farmYardCoverage, lakeRibbonGeometry, plantTrailFlowers, plantTrailVerge, storybookGroundLight, swayLakePlants } from './storybook.js';
+import { createMeadowPaint, createPlainsTrunk, paintCanopy, plantOakDetails } from './painted-plains.js';
+import { detailBlueMirrorLake } from './lake-art.js';
+import { paintLakeSurface } from './lake-surface.js';
 
 export const WORLD_SIZE = 500;
 export const WORLD_R = 232; // players and animals stay inside this radius
@@ -63,6 +67,11 @@ export function heightAt(x, z) {
 export const isWater = (x, z) => heightAt(x, z) < -0.4;
 
 const _c1 = new THREE.Color(), _c2 = new THREE.Color();
+const trailColor = new THREE.Color(0xc59b60);
+const hillGrass = new THREE.Color(0x79af52);
+const yardColor = new THREE.Color(0xc6a46c);
+const wetShore = new THREE.Color(0xb8a67b);
+const lakeShelf = new THREE.Color(0x648f83);
 function groundColor(x, z, h, ny, out) {
   const P = B.palette;
   const n = N.fbm(x * 0.03 + 9, z * 0.03, 3);
@@ -77,6 +86,18 @@ function groundColor(x, z, h, ny, out) {
   if (ny < 0.8 && h > 1) out.lerp(_c1.setRGB(...P.rock), smooth((0.8 - ny) * 4));
   if (h > 28 && P.snowLine > 28) out.lerp(_c1.setRGB(...P.rock), smooth((h - 28) / 10) * 0.7);
   if (h > P.snowLine && ny > 0.6) out.lerp(_c2.setRGB(0.95, 0.96, 0.98), smooth((h - P.snowLine) / 8));
+  if (B.id === 'grassland' && h > 1.2) {
+    const slopeLight = smooth((h - 3) / 8) * smooth((ny - 0.78) / 0.16);
+    out.lerp(hillGrass, slopeLight * (0.12 + 0.48 * smooth(n * 2 + 0.5)));
+    out.lerp(yardColor, farmYardCoverage(x, z) * (0.84 + n * 0.21));
+    const edge = farmTrailDistance(x, z) + n * 1.8;
+    out.lerp(trailColor, (1 - smooth((edge - 1.1) / 1.6)) * 0.88);
+  } else if (B.id === 'grassland' && h > -3.2) {
+    const wet = 1 - smooth(Math.abs(h + 0.08) / 1.42);
+    const shelf = smooth((-h - 0.37) / 1.25) * smooth((h + 3.2) / 1.35);
+    out.lerp(wetShore, wet * (0.58 + n * 0.32));
+    out.lerp(lakeShelf, shelf * (0.45 + n * 0.35));
+  }
   return out;
 }
 
@@ -102,8 +123,9 @@ function findSpot(px, pz, test) {
   return { x: px, z: pz };
 }
 
-export function buildWorld(scene) {
+export function buildWorld(scene, { smallScreen = false } = {}) {
   const rnd = mulberry32(B.seed * 13 + 5);
+  const storybook = B.id === 'grassland';
   const root = new THREE.Group();
   scene.add(root);
 
@@ -127,7 +149,15 @@ export function buildWorld(scene) {
   const tg = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, SEG, SEG);
   tg.rotateX(-Math.PI / 2);
   const pos = tg.attributes.position;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    let y = heightAt(x, z);
+    if (storybook) {
+      // Feather the mesh past the playable rim into the painted horizon.
+      y = lerp(y, 4, smooth((Math.hypot(x, z) - WORLD_R - 4) / 21));
+    }
+    pos.setY(i, y);
+  }
   tg.computeVertexNormals();
   const nor = tg.attributes.normal;
   const colors = new Float32Array(pos.count * 3);
@@ -138,7 +168,7 @@ export function buildWorld(scene) {
   }
   tg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   // fine grass texture on the ground so it reads as a lawn from close up
-  const detail = (() => {
+  const detail = storybook ? createMeadowPaint() : (() => {
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const x = c.getContext('2d');
     x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, 256, 256);
@@ -157,7 +187,7 @@ export function buildWorld(scene) {
       for (let i = 0; i < 70; i++) { let px = Math.random() * 256, py = Math.random() * 256; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 4; k++) { px += (Math.random() - 0.5) * 30; py += (Math.random() - 0.5) * 30; x.lineTo(px, py); } x.stroke(); }
       for (let i = 0; i < 5000; i++) { const v = 180 + Math.random() * 70; x.strokeStyle = `rgba(${v},${v},${v - 20},0.5)`; const px = Math.random() * 256, py = Math.random() * 256; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (Math.random() - 0.5) * 4, py - 3 - Math.random() * 4); x.stroke(); }
     } else {
-      // lawn (plains) or moss and leaf litter (jungle)
+      // moss and leaf litter
       const n = B.id === 'rainforest' ? 6000 : 9000;
       for (let i = 0; i < n; i++) {
         const v = 170 + Math.random() * 85;
@@ -175,7 +205,10 @@ export function buildWorld(scene) {
     t.anisotropy = 8;
     return t;
   })();
+  if (storybook) detail.repeat.set(70, 70);
   const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: detail }));
+  const storyClock = { value: 0 };
+  if (storybook) storybookGroundLight(terrain.material, storyClock);
   terrain.receiveShadow = true;
   root.add(terrain);
 
@@ -185,26 +218,40 @@ export function buildWorld(scene) {
   const waterMesh = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({
     color: B.water, transparent: true, opacity: 0.74, roughness: 0.12, metalness: 0.15, side: THREE.DoubleSide,
   }));
+  if (storybook) paintLakeSurface(waterMesh.material, storyClock, B.sky.sunDir, pos, WORLD_SIZE, SEG + 1);
   waterMesh.renderOrder = 1;
   root.add(waterMesh);
-  const waterBase = Float32Array.from(wg.attributes.position.array);
+  const waterBase = storybook ? null : Float32Array.from(wg.attributes.position.array);
 
   // ---------- shared shapes
-  const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 8).translate(0, 0.5, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: B.id === 'snow' ? 0x4a3a30 : 0x5b4030, roughness: 1 });
-  let blobGeo = new THREE.IcosahedronGeometry(1, 4);
+  const { geometry: trunkGeo, material: trunkMat } = storybook ? createPlainsTrunk() : {
+    geometry: new THREE.CylinderGeometry(0.7, 1, 1, 8).translate(0, 0.5, 0),
+    material: new THREE.MeshStandardMaterial({ color: B.id === 'snow' ? 0x4a3a30 : 0x5b4030, roughness: 1 }),
+  };
+  let blobGeo = new THREE.IcosahedronGeometry(1, storybook ? (smallScreen ? 2 : 3) : (smallScreen ? 3 : 4));
   blobGeo.deleteAttribute('normal'); blobGeo.deleteAttribute('uv');
   blobGeo = mergeVertices(blobGeo);
   {
     const p = blobGeo.attributes.position, v = new THREE.Vector3();
+    const paint = storybook ? new Float32Array(p.count * 3) : null;
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i);
-      const k = 1 + N.noise(v.x * 2.3 + 5, v.y * 2.3 + v.z * 1.7) * 0.28;
+      const clump = N.noise(v.x * 2.3 + 5, v.y * 2.3 + v.z * 1.7);
+      const freckle = storybook ? N.noise(v.x * 6.2 - v.y * 3.2, v.z * 6 + 34) : 0;
+      const k = 1 + clump * 0.28 + freckle * 0.13;
       p.setXYZ(i, v.x * k, v.y * k, v.z * k);
+      if (paint) {
+        const light = 0.70 + 0.30 * v.y + clump * 0.24 + freckle * 0.17;
+        paint.set([light * 1.10, light * 1.05, light * 0.86], i * 3);
+      }
     }
+    if (paint) blobGeo.setAttribute('color', new THREE.BufferAttribute(paint, 3));
     blobGeo.computeVertexNormals();
   }
   const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+  const blobMat = storybook ? leafMat.clone() : leafMat;
+  blobMat.vertexColors = storybook;
+  if (storybook) paintCanopy(blobMat);
   const coneGeo = new THREE.ConeGeometry(1, 1, 9).translate(0, 0.5, 0);
   const leafColor = new THREE.Color();
   const leaf = (l = 0.24) => leafColor.setHSL(B.leafHue[0] + rnd() * B.leafHue[1], 0.45 + rnd() * 0.15, l + rnd() * 0.1);
@@ -222,10 +269,11 @@ export function buildWorld(scene) {
   }
   const max = spots.length + 8;
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, max);
-  const blobs = new THREE.InstancedMesh(blobGeo, leafMat, max * 5 + 40);
+  const blobs = new THREE.InstancedMesh(blobGeo, blobMat, max * 5 + 40);
   const cones = new THREE.InstancedMesh(coneGeo, leafMat, max * 3);
   const snowCaps = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.8 }), max * 3);
   let ti = 0, bi = 0, ci = 0, si = 0;
+  const oaks = [];
   const addTrunk = (x, y, z, rad, height) => {
     dummy.position.set(x, y - 0.3, z);
     dummy.rotation.set(0, rnd() * 6, 0);
@@ -285,6 +333,7 @@ export function buildWorld(scene) {
       const n = 3 + Math.floor(rnd() * 2);
       for (let k = 0; k < n; k++) {
         const s = 1.5 + rnd() * 1.1;
+        if (storybook && k === 0) oaks.push({ ...t, height, rad, crown: s });
         const a = rnd() * 6.28, d = k === 0 ? 0 : 1 + rnd() * 0.6;
         addBlob(t.x + Math.cos(a) * d, t.h + height + (k === 0 ? 0.8 : rnd() * 0.8), t.z + Math.sin(a) * d, s, s * 0.85, s, 0.24);
       }
@@ -352,6 +401,7 @@ export function buildWorld(scene) {
   }
   trunks.count = ti; blobs.count = bi; cones.count = ci; snowCaps.count = si;
   [trunks, blobs, cones, snowCaps].forEach((m) => { m.castShadow = true; m.receiveShadow = true; root.add(m); });
+  if (storybook) plantOakDetails(root, oaks, trunkMat, leafMat, smallScreen);
 
   // ---------- berry bushes (plant food for birds)
   const bushSpots = [];
@@ -363,7 +413,7 @@ export function buildWorld(scene) {
   }
   const H = HOMES.sky.ground;
   [[8, 6], [-6, 9], [H.x + 6, H.z + 4], [H.x - 6, H.z + 6]].forEach(([x, z]) => bushSpots.push({ x, z, h: heightAt(x, z) }));
-  const bushMesh = new THREE.InstancedMesh(blobGeo, leafMat, bushSpots.length * 2);
+  const bushMesh = new THREE.InstancedMesh(blobGeo, blobMat, bushSpots.length * 2);
   const berryMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 8, 6),
     new THREE.MeshStandardMaterial({ color: B.berry, roughness: 0.4 }), bushSpots.length * 8);
   let bmi = 0, bri = 0;
@@ -403,8 +453,10 @@ export function buildWorld(scene) {
     const x = water.x + Math.cos(a) * d, z = water.z + Math.sin(a) * d;
     weedSpots.push({ x, z, h: heightAt(x, z) });
   }
-  const weedMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.12, 1, 5).translate(0, 0.5, 0),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), weedSpots.length * 4);
+  const weedGeo = storybook ? lakeRibbonGeometry() : new THREE.ConeGeometry(0.12, 1, 5).translate(0, 0.5, 0);
+  const weedMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, vertexColors: storybook, side: storybook ? THREE.DoubleSide : THREE.FrontSide });
+  if (storybook) swayLakePlants(weedMaterial, storyClock);
+  const weedMesh = new THREE.InstancedMesh(weedGeo, weedMaterial, weedSpots.length * 4);
   let wi = 0;
   for (const s of weedSpots) {
     for (let k = 0; k < 4; k++) {
@@ -498,6 +550,11 @@ export function buildWorld(scene) {
 
   // ---------- this world's own scenery
   const decor = buildDecor(root, B, heightAt, rnd, trees, isReserved);
+  if (storybook) {
+    plantTrailFlowers(root, heightAt, smallScreen);
+    plantTrailVerge(root, heightAt, smallScreen);
+    detailBlueMirrorLake(root, heightAt, WATERS[0], storyClock, smallScreen);
+  }
 
   // ---------- weather (snow flakes or rain drops around the camera)
   let weather = null;
@@ -520,12 +577,15 @@ export function buildWorld(scene) {
     farm?.update(time);
     decor.update(dt, time);
     landmark?.update(time);
-    const p = wg.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = waterBase[i * 3], z = waterBase[i * 3 + 2];
-      p.setY(i, Math.sin(x * 0.15 + time * 1.3) * 0.06 + Math.cos(z * 0.18 + time * 1.1) * 0.06);
+    if (storybook) storyClock.value = time;
+    else {
+      const p = wg.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = waterBase[i * 3], z = waterBase[i * 3 + 2];
+        p.setY(i, Math.sin(x * 0.15 + time * 1.3) * 0.06 + Math.cos(z * 0.18 + time * 1.1) * 0.06);
+      }
+      p.needsUpdate = true;
     }
-    p.needsUpdate = true;
     if (weather) {
       const a = weather.geometry.attributes.position;
       const fall = B.weather === 'snow' ? 2.2 : 22;

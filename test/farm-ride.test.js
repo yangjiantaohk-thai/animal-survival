@@ -17,6 +17,7 @@ test('the saved star unlocks the three ordered flags and a single first-finish r
   assert.equal(visit(ride, FARM_CHECKPOINTS[0]), 'gate');
   assert.equal(visit(ride, FARM_CHECKPOINTS[1]), 'gate');
   assert.equal(visit(ride, FARM_CHECKPOINTS[2]), 'reward');
+  assert.equal(ride.result, null);
   assert.equal(visit(ride, FARM_CHECKPOINTS[2]), undefined);
   assert.equal(createFarmRide(progress).stage, 'done');
   assert.deepEqual(progress, { star: true, complete: true });
@@ -27,6 +28,7 @@ test('replay starts at the start marker and stores only a faster personal best',
   const ride = createFarmRide(progress);
   function replay(secondsPerGate) {
     ride.replay();
+    assert.equal(ride.result, null);
     visit(ride, FARM_CHECKPOINTS[0], 10);
     assert.equal(ride.elapsed, 0);
     assert.equal(visit(ride, FARM_STAR), 'go');
@@ -36,8 +38,12 @@ test('replay starts at the start marker and stores only a faster personal best',
   }
   assert.equal(replay(3), 'record');
   assert.equal(progress.bestMs, 9000);
+  assert.deepEqual(ride.result, { ms: 9000, newBest: true });
   assert.equal(replay(4), 'finish');
   assert.equal(progress.bestMs, 9000);
+  assert.deepEqual(ride.result, { ms: 12000, newBest: false });
+  assert.equal(replay(3), 'finish');
+  assert.deepEqual(ride.result, { ms: 9000, newBest: false });
   assert.equal(replay(2), 'record');
   assert.equal(progress.bestMs, 6000);
   ride.replay();
@@ -46,6 +52,7 @@ test('replay starts at the start marker and stores only a faster personal best',
   ride.reset();
   assert.equal(ride.stage, 'done');
   assert.equal(ride.elapsed, 0);
+  assert.equal(ride.result, null);
   assert.equal(progress.bestMs, 6000);
 });
 
